@@ -285,3 +285,23 @@
 .sync-alert-fix:active {
   opacity: 0.55;
 }
+
+/* who made the plan: Claude (with Plan again) or the app's quick draft */
+.daily-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 10px;
+  min-height: 24px;
+}
+
+.daily-source svg {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  flex: none;
+}
+
+.daily-notes {
+  margin: 6px 0 2px;
+}

@@ -46,6 +46,33 @@ export const MUSCLE_LABELS: Record<MuscleId, string> = {
   calves: 'Calves',
 };
 
+/**
+ * Weighted sets a week each muscle wants (primary 1, secondary ½). Big movers and the shoulders he wants more of get
+ * more; front delts get plenty from pressing; grip, neck and the small hip muscles need little of their own.
+ */
+export const WEEK_TARGETS: Record<MuscleId, number> = {
+  neck: 0,
+  traps: 10,
+  frontDelts: 8,
+  sideDelts: 16,
+  rearDelts: 14,
+  chest: 16,
+  biceps: 12,
+  triceps: 12,
+  forearms: 8,
+  lats: 16,
+  upperBack: 16,
+  lowerBack: 8,
+  abs: 12,
+  obliques: 10,
+  glutes: 14,
+  abductors: 6,
+  adductors: 6,
+  quads: 16,
+  hamstrings: 14,
+  calves: 10,
+};
+
 export function isMuscleId(x: string): x is MuscleId {
   return (MUSCLE_IDS as readonly string[]).includes(x);
 }

@@ -7,7 +7,7 @@ import type { AiSettings, Prefs, State, SyncSettings } from './types';
 const KEY = 'gym-tracker:v1';
 
 export const emptySpent = (since = new Date().toISOString()) => ({ calls: 0, usd: 0, input: 0, output: 0, since });
-const DEFAULT_AI = (): AiSettings => ({ key: '', askModel: 'haiku', spent: emptySpent() });
+const DEFAULT_AI = (): AiSettings => ({ key: '', askModel: 'haiku', planModel: 'sonnet', notesModel: 'haiku', spent: emptySpent() });
 
 const DEFAULT_PREFS: Prefs = { rest: false, restSeconds: 90, restMini: false };
 

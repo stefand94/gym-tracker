@@ -1,4 +1,4 @@
-import { MUSCLE_LABELS, type MuscleId } from '../data/muscles';
+import { MUSCLE_LABELS, WEEK_TARGETS, type MuscleId } from '../data/muscles';
 import type { Lookup, Routine, Workout } from '../types';
 import { exerciseGroup } from './groups';
 import { emptyLoad, loadSince, PRIMARY_CREDIT, SECONDARY_CREDIT, type MuscleLoad } from './muscleLoad';
@@ -7,7 +7,6 @@ import type { RehabState } from './rehab';
 /** Small muscles that get worked by nearly everything; they shouldn't steer the pick. */
 const IGNORE: MuscleId[] = ['neck', 'forearms'];
 /** Weighted sets a muscle "wants" per 7 days before it counts as covered. */
-const WEEK_TARGET = 10;
 /** Weighted sets in 48 h that count as fully fatigued. */
 const FATIGUE_FULL = 6;
 const FATIGUE_WEIGHT = 0.7;
@@ -64,7 +63,7 @@ function joinNames(names: string[]): string {
 export function suggest(routines: Routine[], history: Workout[], lookup: Lookup, rehab: RehabState | null, now = new Date()): Suggestion[] {
   const week = loadSince(history, 7, lookup, now);
   const recent = loadSince(history, 2, lookup, now);
-  const need = (m: MuscleId) => Math.max(0, 1 - week[m] / WEEK_TARGET);
+  const need = (m: MuscleId) => (WEEK_TARGETS[m] ? Math.max(0, 1 - week[m] / WEEK_TARGETS[m]) : 0);
   const fatigue = (m: MuscleId) => Math.min(1, recent[m] / FATIGUE_FULL);
   const anyThisWeek = Object.values(week).some((v) => v > 0);
   const holdLegs = !!rehab && !rehab.done;

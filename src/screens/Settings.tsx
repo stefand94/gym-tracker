@@ -255,7 +255,13 @@ export function Settings({ syncNow }: { syncNow: () => void }) {
 const usd = (x: number) => (x < 0.01 ? `$${x.toFixed(4)}` : `$${x.toFixed(2)}`);
 const tokens = (x: number) => (x >= 1_000_000 ? `${(x / 1_000_000).toFixed(1)}M` : x >= 1000 ? `${Math.round(x / 1000)}k` : `${x}`);
 
-/** Claude: the user's own API key (kept on this device only), which model Ask uses, and what it has cost. */
+const MODEL_ROWS: { field: 'planModel' | 'askModel' | 'notesModel'; label: string }[] = [
+  { field: 'planModel', label: "Today's workout" },
+  { field: 'askModel', label: 'Ask' },
+  { field: 'notesModel', label: 'Notes and check-ins' },
+];
+
+/** Claude: the user's own API key (kept on this device only), the model for each job, and what it has cost. */
 function ClaudeSettings() {
   const { state, dispatch } = useStore();
   const { ai } = state;
@@ -303,23 +309,28 @@ function ClaudeSettings() {
         {check && <div className={check.ok ? 'small dim' : 'error-text'}>{check.msg}</div>}
 
         <div className="field">
-          <span>Model for Ask</span>
-          <div className="seg seg-2" role="radiogroup">
-            {(Object.keys(MODEL_LABELS) as ModelKey[]).map((m) => (
-              <button
-                key={m}
-                role="radio"
-                aria-checked={ai.askModel === m}
-                className={'seg-btn' + (ai.askModel === m ? ' on' : '')}
-                onClick={() => dispatch({ type: 'aiSettings', ai: { askModel: m } })}
-              >
-                {MODEL_LABELS[m]}
-              </button>
-            ))}
-          </div>
+          <span>Models</span>
+          {MODEL_ROWS.map(({ field, label }) => (
+            <div key={field} className="model-row">
+              <span className="small">{label}</span>
+              <div className="seg seg-2" role="radiogroup" aria-label={`Model for ${label}`}>
+                {(Object.keys(MODEL_LABELS) as ModelKey[]).map((m) => (
+                  <button
+                    key={m}
+                    role="radio"
+                    aria-checked={ai[field] === m}
+                    className={'seg-btn' + (ai[field] === m ? ' on' : '')}
+                    onClick={() => dispatch({ type: 'aiSettings', ai: { [field]: m } })}
+                  >
+                    {MODEL_LABELS[m]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
           <div className="small dim">
-            Haiku is fast and costs a fraction of a cent a question. Sonnet plans more carefully for about 20× the price. Notes and
-            check-ins always use Haiku.
+            Haiku is fast and costs a fraction of a cent a call. Sonnet thinks things through for about 20× the price: about 2¢ to plan a
+            workout. Finding and filling in exercises always use Haiku.
           </div>
         </div>
 

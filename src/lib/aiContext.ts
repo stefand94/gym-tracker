@@ -1,4 +1,4 @@
-import { MUSCLE_IDS, MUSCLE_LABELS, type MuscleId } from '../data/muscles';
+import { MUSCLE_IDS, MUSCLE_LABELS, WEEK_TARGETS, type MuscleId } from '../data/muscles';
 import type { Exercise, Lookup, Routine, RoutineBlock, Workout } from '../types';
 import { exerciseGroup } from './groups';
 import { loadSince } from './muscleLoad';
@@ -6,9 +6,6 @@ import { finishedNewestFirst } from './prefill';
 import type { RehabState } from './rehab';
 import { stallText, stuckExercises } from './stall';
 import { fmtSeconds } from './sides';
-
-/** Weighted sets per 7 days a muscle wants (same as suggest.ts). */
-export const WEEK_TARGET = 10;
 
 /** Stefan's standing rules: Claude must follow them, and aiValidate.ts enforces what code can check. */
 export const RULES = [
@@ -19,6 +16,8 @@ export const RULES = [
   'Shoulders are a focus Stefan wants more of.',
   'Equipment he likes: barbells, dumbbells, cable stations (leverage differs between stations, so keep the station tag), and the functional area: kettlebells from 8 kg up (none lighter), a sled, plyo boxes and medicine balls (wall balls, rotational throws). Only program the functional area when he asks for it.',
   'Prefers free weights and cables over machines. The only machines worth programming: leg press (tolerated), leg curl and leg extension (wanted).',
+  'Order within a workout: compound lifts before isolation work for the muscles they use: no triceps before bench or pressing, no curls before rows or pulldowns, no flyes before a press, no lateral raises before overhead pressing (the app reorders plans that break this).',
+  'Has favourites he comes back to because they work for him, but wants some variety: rotate between the exercises he does for a muscle rather than repeating last session, and try a new one now and then.',
 ];
 
 const n = (x: number) => (Math.round(x * 10) / 10).toString();
@@ -124,9 +123,9 @@ export function historyText(history: Workout[], lookup: Lookup, now = new Date()
 function loadText(history: Workout[], lookup: Lookup, now = new Date()): string {
   const week = loadSince(history, 7, lookup, now);
   const recent = loadSince(history, 2, lookup, now);
-  const rows = (MUSCLE_IDS.filter((m) => m !== 'neck') as MuscleId[])
-    .sort((a, b) => week[a] - week[b])
-    .map((m) => `${m} (${MUSCLE_LABELS[m]}): ${n(week[m])}/${WEEK_TARGET} this week, ${n(recent[m])} in 48 h`);
+  const rows = (MUSCLE_IDS.filter((m) => WEEK_TARGETS[m] > 0) as MuscleId[])
+    .sort((a, b) => week[a] / WEEK_TARGETS[a] - week[b] / WEEK_TARGETS[b])
+    .map((m) => `${m} (${MUSCLE_LABELS[m]}): ${n(week[m])}/${WEEK_TARGETS[m]} this week, ${n(recent[m])} in 48 h`);
   return rows.join('\n');
 }
 
@@ -160,7 +159,7 @@ export function todayContext({ history, routines, rehab, lookup, now = new Date(
     'REHAB',
     rehabText(rehab),
     '',
-    `MUSCLE LOAD (weighted sets: primary 1, secondary 0.5; target ${WEEK_TARGET} a week)`,
+    `MUSCLE LOAD (weighted sets: primary 1, secondary 0.5; target per muscle a week after the slash)`,
     loadText(history, lookup, now),
     '',
     'STUCK (no progress lately; the workout card offers a lighter reset, other sets × reps, or a swap)',

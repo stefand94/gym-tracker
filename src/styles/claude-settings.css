@@ -12,3 +12,11 @@
   border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
+
+/* one row per job: its name, then Haiku | Sonnet */
+.model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: 10px;
+}

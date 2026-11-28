@@ -42,8 +42,12 @@ export interface Prefs {
 /** Claude in the app. Lives only on this device: never synced, never in the repo. */
 export interface AiSettings {
   key: string;
-  /** Model for Ask (notes and helpers always use Haiku). */
+  /** Model for the Ask chat. */
   askModel: ModelKey;
+  /** Model that plans and changes today's workout on Home. */
+  planModel: ModelKey;
+  /** Model that reads workout notes and writes the weekly check-in. Small helpers always use Haiku. */
+  notesModel: ModelKey;
   /** Running total since `since`. */
   spent: { calls: number; usd: number; input: number; output: number; since: string };
   /** This week's check-in on Home, kept so it isn't asked for again on every visit. */
@@ -120,7 +124,7 @@ export type Action =
   | { type: 'exerciseSave'; exercise: Exercise; now: string }
   | { type: 'remoteMerge'; remote: RemoteData }
   | { type: 'videoPin'; exerciseId: string; url: string; now: string }
-  | { type: 'aiSettings'; ai: Partial<Pick<AiSettings, 'key' | 'askModel'>> }
+  | { type: 'aiSettings'; ai: Partial<Pick<AiSettings, 'key' | 'askModel' | 'planModel' | 'notesModel'>> }
   | { type: 'aiUsage'; model: ModelKey; usage: TokenUsage }
   | { type: 'aiUsageReset'; now: string }
   | { type: 'aiCheckIn'; checkIn: CheckIn }

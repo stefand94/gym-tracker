@@ -3,6 +3,7 @@ import { EXERCISES, ROUTINES, getExercise } from '../data/library';
 import type { Routine, Workout } from '../types';
 import { blockMinutes, buildDaily, defaultMinutes, habits, layoutBlocks, planMinutes, type DailyOptions } from './daily';
 import { exerciseGroup } from './groups';
+import { tires } from './order';
 import { rehabState } from './rehab';
 import { toggleSet, workoutFromRoutine } from './workout';
 
@@ -156,6 +157,29 @@ describe('daily workout', () => {
     const p = run(lots);
     expect(ids(p.routine).length).toBeGreaterThanOrEqual(3);
     expect(p.reason).toMatch(/most rested/);
+  });
+
+  it('rests a muscle worked hard in the last 48 h, however far behind its week', () => {
+    const arms = did([one('hammer-curl', 4), one('barbell-curl', 4), one('triceps-rope-pushdown', 3)], 1, 'Arms');
+    const p = run([...habit, arms]);
+    for (const id of ids(p.routine)) expect(getExercise(id)!.primary).not.toContain('biceps');
+  });
+
+  it('rotates away from what he did last session', () => {
+    const last = did([one('lat-pulldown', 4), pair('lateral-raise', 'rear-delt-fly'), one('plank')], 2, 'Back');
+    const p = run([...habit, last], { minutes: 60 });
+    const plan = ids(p.routine);
+    // where he has another exercise for the muscle, it takes the turn (lateral raises are his only side-delt isolation)
+    for (const id of ['lat-pulldown', 'rear-delt-fly', 'plank']) expect(plan).not.toContain(id);
+    expect(plan.indexOf('lateral-raise')).not.toBe(0);
+  });
+
+  it('puts the compound before the isolation work for the same muscles', () => {
+    for (const minutes of [30, 45, 60, 75]) {
+      const blocks = run(habit, { minutes }).routine.blocks.filter((b) => !b.rehabDose);
+      const order = blocks.flatMap((b) => b.items.map((i) => getExercise(i.exerciseId)!));
+      order.forEach((a, i) => order.slice(i + 1).forEach((b) => expect(tires(a, b), `${a.id} before ${b.id}`).toBe(false)));
+    }
   });
 
   it('works out a block’s minutes: supersets save time', () => {

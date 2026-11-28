@@ -239,6 +239,7 @@ export function ItemNote({
       const { data } = await ask<{ reply: string; suggestions: RawSuggestion[] }>({
         prompt: notePrompt(item, ex, canSwap),
         schema: NOTE_SCHEMA,
+        use: 'notes',
       });
       const suggestions = toSuggestions(data.suggestions, item, ex, getExercise, canSwap);
       const at = new Date().toISOString();

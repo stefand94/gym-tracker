@@ -44,6 +44,12 @@ describe('cost', () => {
     expect(s.ai.spent).toMatchObject({ calls: 0, usd: 0, since: '2026-11-15T08:00:00Z' });
   });
 
+  it('plans the day with Sonnet and reads notes with Haiku unless changed', () => {
+    expect(load().ai).toMatchObject({ askModel: 'haiku', planModel: 'sonnet', notesModel: 'haiku' });
+    const s = reducer(load(), { type: 'aiSettings', ai: { planModel: 'haiku', notesModel: 'sonnet' } });
+    expect(s.ai).toMatchObject({ planModel: 'haiku', notesModel: 'sonnet', askModel: 'haiku' });
+  });
+
   it('keeps the key out of the routines and history it syncs', () => {
     const s = reducer(load(), { type: 'aiSettings', ai: { key: 'sk-ant-test', askModel: 'sonnet' } });
     expect(s.ai).toMatchObject({ key: 'sk-ant-test', askModel: 'sonnet' });

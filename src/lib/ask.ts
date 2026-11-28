@@ -102,7 +102,7 @@ export function askPrompt(question: string, from: AskFrom, lookup: Lookup, earli
     '- today: a one-off workout to do now ("today", "short on time", "right now"). Give it in plan.',
     '- new: a new routine to save, with a good short name.',
     '- answer: just answer the question; plan has no blocks.',
-    'reason: one line on why, with a number from his data where you can (e.g. "Side delts at 2 of 10 sets this week").',
+    'reason: one line on why, with a number from his data where you can (e.g. "Side delts at 2 of 16 sets this week").',
     'Plans: follow his rules; only catalogue ids; reps null for timed exercises; weight null unless you mean to change it',
     '(the app fills in what he lifted last time); leave out the rehab dose block (the app adds it).',
     'For supersets on "the same machine or weights", pair exercises that share equipment, station or the weights he logged.',

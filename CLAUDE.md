@@ -78,15 +78,24 @@ entries win the lookup. Use his logged sets of it (workouts reference the id) to
     { "superset": true, "items": [{ "exerciseId": "lateral-raise" }, { "exerciseId": "triceps-pushdown", "sets": 3, "reps": 12, "weight": 20 }] }
   ] }
 ```
-No weekdays (`days` is no longer used). Home's main card is **today's workout** (`src/components/TodayCard.tsx`),
-built in code by `buildDaily` (`src/lib/daily.ts`) every time Home opens: it picks the exercises he does most for the
-muscles behind on the week (10 sets a muscle) and rested over 48 h, leans away from push or pull after a session heavy in
-one, adds at most one new exercise (tagged "New"), reuses the supersets he does, and stops when its time estimate
-(`blockMinutes`) reaches the minutes he picked (chips 30/45/60/75; 45 on weekdays, 60 at weekends). Focus and avoid chips
-(area or kit) rebuild it; the ✦ box sends it to Haiku (`src/lib/dailyTweak.ts`, checked by `checkPlan`). It leaves out
-functional kit (kettlebells, sled, boxes, med balls, treadmill), intervals and grip-only work, holds leg work back during a
-rehab and ends with the rehab dose (`findDoseBlock`: a live routine's, else an archived one's, else `DEFAULT_DOSE`). The
-choices are kept on the device for the day (`gym-tracker:today`). The workout it starts has no `routineId`.
+No weekdays (`days` is no longer used). Home's main card is **today's workout** (`src/components/TodayCard.tsx`).
+The app drafts it in code at once with `buildDaily` (`src/lib/daily.ts`), then the plan model (Sonnet by default) plans
+the day (`planPrompt` in `src/lib/dailyAi.ts`) and replaces the draft; the draft stays if there's no key or the call
+fails ("Ask Sonnet to plan", "Plan again"). The draft picks the exercises he does most for the muscles furthest below
+their weekly target (`WEEK_TARGETS` in `src/data/muscles.ts`, e.g. 16 sets for chest, lats and side delts, 12 for arms;
+past the target a muscle still ranks, a bit over beats a lot over) and rested over 48 h; exercises from his last
+session, or done twice this week, step aside for another for the same muscles. It leans away from push or pull after a
+session heavy in one, adds at most one new exercise (tagged "New"), reuses the supersets he does, and stops when its
+time estimate (`blockMinutes`) reaches the minutes he picked (chips 30/45/60/75; 45 on weekdays, 60 at weekends). Focus
+and avoid chips (area or kit) rebuild and replan it; the ✦ box sends a change to the plan model (`tweakPrompt`). Every
+answer goes through `readDaily`: `checkPlan`, the avoid chips and left-out kit (unless he asked for it), the order, and
+blocks off the end until it fits; what it changed shows under the plan. **Order** (`src/lib/order.ts`, also on the
+draft): `tires(a, b)` when a smaller exercise's main muscles are all used by a bigger one (pushdown → bench, curl → row,
+fly → press, lateral raise → overhead press); `orderBlocks` moves it after and splits a superset of two such. It leaves
+out functional kit (kettlebells, sled, boxes, med balls, treadmill), intervals and grip-only work, holds leg work back
+during a rehab and ends with the rehab dose (`findDoseBlock`: a live routine's, else an archived one's, else
+`DEFAULT_DOSE`). The choices and Claude's plan are kept on the device for the day (`gym-tracker:today`). The workout it
+starts has no `routineId`.
 Saved routines are listed under it, ranked by `src/lib/suggest.ts`; routines with leg work outside the `rehabDose` block
 are held back while a rehab is unfinished. Upper A, Upper B, Functional, Chest+back+biceps quick and Thursday were
 archived on 2026-11-27 for the daily workout. Stefan can also build and edit routines in the app
@@ -154,7 +163,9 @@ are the chips Claude read out of the note, waiting for a tap. Read them; they're
 Stefan's own Anthropic API key lives only in that device's localStorage (`state.ai.key`), like the GitHub token —
 never in the repo or the data repo (the site is public). Never enter either key yourself.
 - `src/lib/claude.ts`: lazy-loaded SDK, `callJson` with structured output (schemas need `additionalProperties:false`,
-  no min/max), cost tally. Ask uses the model picked in Settings; notes and helpers always use Haiku.
+  no min/max), cost tally. Settings picks a model per task (`useClaude().ask({ use })`): `planModel` (today's workout
+  and its ✦ change, Sonnet by default), `askModel` (Ask) and `notesModel` (notes and the check-in), both Haiku by default;
+  exercise auto-fill and the picker fallback always use Haiku.
 - `src/lib/aiContext.ts`: what Claude sees (catalogue, routines, 4 weeks of history with notes, muscle load, rehab).
   Stefan's standing rules are `RULES` there — add new preferences to that list.
 - `src/lib/aiValidate.ts` (`checkPlan`): every plan is checked in code — unknown ids dropped, leg work held back

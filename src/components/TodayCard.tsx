@@ -1,39 +1,44 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { allExercises, getExercise } from '../data/library';
+import { MODEL_LABELS, type ModelKey } from '../lib/claude';
 import {
   AREAS,
   AVOID_LABELS,
   buildDaily,
-  DAILY_ID,
   defaultMinutes,
   KITS,
+  planMinutes,
   TIME_CHOICES,
   type Area,
   type Avoid,
   type DailyOptions,
 } from '../lib/daily';
-import { readTweak, TWEAK_SCHEMA, tweakPrompt, type RawTweak, type Tweak } from '../lib/dailyTweak';
+import { asRoutine, DAILY_AI_SCHEMA, planPrompt, readDaily, tweakPrompt, type AiDaily, type RawDaily } from '../lib/dailyAi';
 import { routineMap } from '../lib/muscleLoad';
 import { doseItems, rehabState } from '../lib/rehab';
 import { workoutFromRoutine } from '../lib/workout';
 import { useStore } from '../state/store';
 import { aiMessage, useClaude } from '../state/useClaude';
-import type { Routine, RoutineBlock, Workout } from '../types';
+import type { RoutineBlock, Workout } from '../types';
 import { BodyMap } from './BodyMap';
 import { IconSend, IconSpark } from './Icons';
 
-/** Today's choices, kept on this device until midnight so leaving Home doesn't lose them. */
+/** Today's choices and Claude's answers, kept on this device until midnight so leaving Home doesn't lose them. */
 interface Saved {
   day: string;
   minutes: number;
   focus?: Area;
   avoid: Avoid[];
-  /** Claude's change, for the draft it was made from (`for`). */
-  tweak?: Tweak & { for: string };
+  /** Claude's plan for the choices it was made for (`for`, see choicesKey). */
+  ai?: AiDaily & { for: string; model: ModelKey };
+  /** Claude's change to the plan on screen (`for` is that plan's draftKey). */
+  tweak?: AiDaily & { request: string; for: string };
 }
 
 const KEY = 'gym-tracker:today';
 const today = () => new Date().toLocaleDateString('en-CA');
+/** Wait this long after the last chip tap before asking Claude, so tapping through chips costs one call. */
+const SETTLE_MS = 900;
 
 function load(): Saved {
   const fresh: Saved = { day: today(), minutes: defaultMinutes(), avoid: [] };
@@ -45,8 +50,12 @@ function load(): Saved {
   }
 }
 
-/** What the draft is, so a change Claude made to an older draft isn't shown on a new one. */
+/** What a plan is, so a change made to an older plan isn't shown on a new one. */
 const draftKey = (blocks: RoutineBlock[]) => blocks.map((b) => b.items.map((i) => i.exerciseId).join('+')).join(',');
+
+/** The choices and the history a plan was made from: a finished workout or a new chip means a new plan. */
+const choicesKey = (o: DailyOptions, finished: number) =>
+  [o.minutes, o.focus ?? '', [...(o.avoid ?? [])].sort().join('+'), finished].join('|');
 
 function PlanList({ blocks, newIds }: { blocks: RoutineBlock[]; newIds: string[] }) {
   return (
@@ -74,8 +83,9 @@ function PlanList({ blocks, newIds }: { blocks: RoutineBlock[]; newIds: string[]
 }
 
 /**
- * Home's main card: a workout built for today from the muscle load, the last session and the exercises he does,
- * sized to the time he has. Focus and avoid chips rebuild it at once; ✦ lets Haiku change it ("bench is taken").
+ * Home's main card: today's workout. The app's own draft (muscle load, the last session, the exercises he does,
+ * sized to his time) shows at once; with a key, Claude plans the day on the model picked in Settings and its plan
+ * takes over when it arrives. Focus and avoid chips replan; ✦ lets Claude change the plan ("bench is taken").
  */
 export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
   const { state } = useStore();
@@ -83,30 +93,91 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
   const [saved, setSaved] = useState<Saved>(load);
   const [more, setMore] = useState(!!saved.focus || saved.avoid.length > 0);
   const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
+  const [planning, setPlanning] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [error, setError] = useState<{ msg: string; for: string } | null>(null);
+  const planAbort = useRef<AbortController | null>(null);
+  const tweakAbort = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      planAbort.current?.abort();
+      tweakAbort.current?.abort();
+    },
+    [],
+  );
   useEffect(() => localStorage.setItem(KEY, JSON.stringify(saved)), [saved]);
 
   const rehab = useMemo(() => rehabState(state.history, state.routines), [state.history, state.routines]);
-  const opts: DailyOptions = { minutes: saved.minutes, focus: saved.focus, avoid: saved.avoid };
-  const plan = useMemo(
-    () =>
-      buildDaily(
-        { history: state.history, routines: state.routines, exercises: allExercises(), lookup: getExercise, rehab },
-        { minutes: saved.minutes, focus: saved.focus, avoid: saved.avoid },
-      ),
+  const opts = useMemo<DailyOptions>(
+    () => ({ minutes: saved.minutes, focus: saved.focus, avoid: saved.avoid }),
+    [saved.minutes, saved.focus, saved.avoid],
+  );
+  const draft = useMemo(
+    () => buildDaily({ history: state.history, routines: state.routines, exercises: allExercises(), lookup: getExercise, rehab }, opts),
     // allExercises() follows the custom exercises
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.history, state.routines, state.customExercises, rehab, saved.minutes, saved.focus, saved.avoid],
+    [state.history, state.routines, state.customExercises, rehab, opts],
   );
-  const key = draftKey(plan.routine.blocks);
-  const tweak = saved.tweak?.for === key ? saved.tweak : undefined;
-  const shown: Routine = tweak ? { id: DAILY_ID, name: tweak.name, blocks: tweak.blocks } : plan.routine;
+  const finished = state.history.filter((w) => w.finishedAt).length;
+  const choices = choicesKey(opts, finished);
+  const ai = saved.ai?.for === choices ? saved.ai : undefined;
+  const base: AiDaily = ai ?? {
+    name: draft.routine.name,
+    reason: draft.reason,
+    blocks: draft.routine.blocks,
+    newIds: draft.newIds,
+    dropped: [],
+    minutes: draft.minutes,
+  };
+  const tweak = saved.tweak?.for === draftKey(base.blocks) ? saved.tweak : undefined;
+  const shown = tweak ?? base;
+  const short = (m: ModelKey) => MODEL_LABELS[m].split(' ')[0];
+
+  const plan = useCallback(async () => {
+    planAbort.current?.abort();
+    const abort = (planAbort.current = new AbortController());
+    setPlanning(true);
+    setError(null);
+    const doseMinutes = planMinutes(
+      draft.routine.blocks.filter((b) => b.rehabDose),
+      getExercise,
+    );
+    try {
+      const { data, model } = await ask<RawDaily>({
+        prompt: planPrompt(opts, doseMinutes),
+        schema: DAILY_AI_SCHEMA,
+        use: 'plan',
+        withToday: true,
+        effort: 'medium',
+        signal: abort.signal,
+      });
+      if (abort.signal.aborted) return;
+      const p = readDaily(data, { opts, history: state.history, routines: state.routines, rehab, lookup: getExercise });
+      if (!p) setError({ msg: 'Claude’s plan had nothing the app could use, so this is the app’s own.', for: choices });
+      else setSaved((s) => ({ ...s, ai: { ...p, for: choices, model }, tweak: undefined }));
+    } catch (e) {
+      if (!abort.signal.aborted) setError({ msg: aiMessage(e), for: choices });
+    } finally {
+      if (planAbort.current === abort) setPlanning(false);
+    }
+  }, [ask, opts, draft, state.history, state.routines, rehab, choices]);
+
+  // ready on open: Claude plans once a day per set of choices; chip taps settle first so they cost one call
+  const failed = error?.for === choices;
+  const hasAi = !!ai;
+  useEffect(() => {
+    if (!ready || hasAi || failed) return;
+    const t = setTimeout(() => void plan(), SETTLE_MS);
+    return () => clearTimeout(t);
+    // `plan` is new on every history change; the choices are what should trigger a plan
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, choices, hasAi, failed]);
 
   const change = (p: Partial<Saved>) => {
-    abort.current?.abort();
+    planAbort.current?.abort();
+    tweakAbort.current?.abort();
+    setPlanning(false);
+    setChanging(false);
     setError(null);
     setSaved((s) => ({ ...s, ...p, tweak: undefined }));
   };
@@ -116,32 +187,46 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
 
   const send = async () => {
     const q = text.trim();
-    if (!q || busy) return;
-    setBusy(true);
+    if (!q || changing) return;
+    setChanging(true);
     setError(null);
-    abort.current = new AbortController();
+    tweakAbort.current?.abort();
+    const abort = (tweakAbort.current = new AbortController());
+    const from = asRoutine(base);
     try {
-      const { data } = await ask<RawTweak>({
-        prompt: tweakPrompt(q, shown, opts, getExercise),
-        schema: TWEAK_SCHEMA,
+      const { data } = await ask<RawDaily>({
+        prompt: tweakPrompt(q, from, opts, getExercise),
+        schema: DAILY_AI_SCHEMA,
+        use: 'plan',
         withToday: true,
-        signal: abort.current.signal,
+        signal: abort.signal,
       });
-      const t = readTweak(data, q, { draft: shown, routines: state.routines, rehab, lookup: getExercise });
-      if (!t) setError('Claude’s change had nothing the app could use.');
+      if (abort.signal.aborted) return;
+      const t = readDaily(data, {
+        opts,
+        history: state.history,
+        routines: state.routines,
+        rehab,
+        lookup: getExercise,
+        source: from,
+        asked: true,
+      });
+      if (!t) setError({ msg: 'Claude’s change had nothing the app could use.', for: choices });
       else {
-        setSaved((s) => ({ ...s, tweak: { ...t, for: key } }));
+        setSaved((s) => ({ ...s, tweak: { ...t, request: q, for: draftKey(base.blocks) } }));
         setText('');
       }
     } catch (e) {
-      if (!abort.current.signal.aborted) setError(aiMessage(e));
+      if (!abort.signal.aborted) setError({ msg: aiMessage(e), for: choices });
     } finally {
-      setBusy(false);
+      if (tweakAbort.current === abort) setChanging(false);
     }
   };
 
   const start = () => {
-    const w = workoutFromRoutine(shown, state.history, getExercise, new Date(), (rb) => doseItems(rb, rehab, state.routines, getExercise));
+    const w = workoutFromRoutine(asRoutine(shown), state.history, getExercise, new Date(), (rb) =>
+      doseItems(rb, rehab, state.routines, getExercise),
+    );
     delete w.routineId;
     onStart(w);
   };
@@ -150,6 +235,7 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
     .filter(Boolean)
     .join(' · ');
   const hasWork = shown.blocks.some((b) => !b.rehabDose);
+  const notes = tweak ? tweak.dropped : ai ? ai.dropped : [];
 
   return (
     <div className="card today daily">
@@ -157,10 +243,33 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
       <div className="spread today-top">
         <div className="grow">
           <div className="today-name">{shown.name}</div>
-          <div className="routine-meta">{tweak ? tweak.reason || plan.reason : plan.reason}</div>
+          <div className="routine-meta">{shown.reason || base.reason}</div>
         </div>
         <BodyMap load={routineMap(shown.blocks, getExercise)} size="mini" />
       </div>
+
+      {ready && (
+        <div className="daily-source small" aria-live="polite">
+          <IconSpark />
+          {planning || (!ai && !failed) ? (
+            <span className="dim grow">{short(state.ai.planModel)} is planning your day. The app’s quick draft is below until then.</span>
+          ) : ai ? (
+            <>
+              <span className="dim grow">Planned by {short(ai.model)}</span>
+              <button className="link-btn small" onClick={() => void plan()}>
+                Plan again
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="dim grow">The app’s quick draft</span>
+              <button className="link-btn small" onClick={() => void plan()}>
+                Ask {short(state.ai.planModel)} to plan
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="seg daily-time" role="radiogroup" aria-label="Time you have">
         {TIME_CHOICES.map((m) => (
@@ -169,7 +278,7 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
             role="radio"
             aria-checked={saved.minutes === m}
             className={'seg-btn' + (saved.minutes === m ? ' on' : '')}
-            onClick={() => change({ minutes: m })}
+            onClick={() => saved.minutes !== m && change({ minutes: m })}
           >
             {m} min
           </button>
@@ -183,11 +292,15 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
         <div className="daily-filters">
           <div className="daily-label">Focus</div>
           <div className="chips">
-            <button className={'chip' + (!saved.focus ? ' on' : '')} onClick={() => change({ focus: undefined })}>
+            <button className={'chip' + (!saved.focus ? ' on' : '')} onClick={() => saved.focus && change({ focus: undefined })}>
               Any
             </button>
             {areas.map((a) => (
-              <button key={a} className={'chip' + (saved.focus === a ? ' on' : '')} onClick={() => change({ focus: a })}>
+              <button
+                key={a}
+                className={'chip' + (saved.focus === a ? ' on' : '')}
+                onClick={() => saved.focus !== a && change({ focus: a })}
+              >
                 {AVOID_LABELS[a]}
               </button>
             ))}
@@ -209,10 +322,11 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
       )}
 
       {hasWork ? (
-        <PlanList blocks={shown.blocks} newIds={tweak ? [] : plan.newIds} />
+        <PlanList blocks={shown.blocks} newIds={shown.newIds} />
       ) : (
         <div className="small dim daily-empty">Nothing fits those choices. Try avoiding less.</div>
       )}
+      {notes.length > 0 && <div className="small dim daily-notes">{notes.join(' · ')}</div>}
 
       {tweak && (
         <div className="daily-tweaked small">
@@ -220,11 +334,10 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
             <IconSpark /> Changed: “{tweak.request}”
           </span>
           <button className="link-btn small" onClick={() => setSaved((s) => ({ ...s, tweak: undefined }))}>
-            Back to the draft
+            Undo change
           </button>
         </div>
       )}
-      {tweak && tweak.dropped.length > 0 && <div className="small dim">{tweak.dropped.join(' · ')}</div>}
 
       {ready && (
         <form
@@ -239,19 +352,19 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
             className="input"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={busy ? 'Claude is changing it…' : 'Change it: “bench is taken”'}
-            disabled={busy}
+            placeholder={changing ? 'Claude is changing it…' : 'Change it: “bench is taken”'}
+            disabled={changing}
             enterKeyHint="send"
             aria-label="Ask Claude to change today’s workout"
           />
-          <button className="icon-btn" type="submit" disabled={busy || !text.trim()} aria-label="Send">
+          <button className="icon-btn" type="submit" disabled={changing || !text.trim()} aria-label="Send">
             <IconSend />
           </button>
         </form>
       )}
-      {error && <div className="error-text small">{error}</div>}
+      {error && error.for === choices && <div className="error-text small">{error.msg}</div>}
 
-      <button className="btn btn-primary btn-block btn-lg daily-go" onClick={start} disabled={!hasWork || busy}>
+      <button className="btn btn-primary btn-block btn-lg daily-go" onClick={start} disabled={!hasWork || changing}>
         Start {shown.name}
       </button>
     </div>

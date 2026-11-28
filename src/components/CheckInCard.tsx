@@ -39,6 +39,7 @@ export function CheckInCard() {
       const { data } = await ask<RawCheckIn>({
         prompt: checkInPrompt(),
         schema: CHECKIN_SCHEMA,
+        use: 'notes',
         withToday: true,
         signal: abort.current.signal,
       });

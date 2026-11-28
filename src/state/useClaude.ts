@@ -8,8 +8,8 @@ import { useStore } from './store';
 export interface AskOptions {
   prompt: string;
   schema: Record<string, unknown>;
-  /** 'ask' uses the model chosen in Settings; everything else runs on Haiku. */
-  use?: 'ask' | 'quick';
+  /** Which model from Settings: Ask, today's plan, or notes and check-ins. 'quick' (the default) is always Haiku. */
+  use?: 'ask' | 'plan' | 'notes' | 'quick';
   /** Send today's data (history, routines, muscle load, rehab) as well as the catalogue. */
   withToday?: boolean;
   effort?: JsonCall['effort'];
@@ -26,14 +26,14 @@ const devMock = (): Mock | undefined => (import.meta.env.DEV ? (window as unknow
 /** Calls Claude with the app's context and counts what it cost. */
 export function useClaude() {
   const { state, dispatch } = useStore();
-  const { key, askModel } = state.ai;
+  const { key, askModel, planModel, notesModel } = state.ai;
   // allExercises() reads the library, which takes in the custom exercises: rebuild when they change
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stable = useMemo(() => stableContext(allExercises()), [state.customExercises]);
 
   const ask = useCallback(
     async <T>(o: AskOptions): Promise<JsonResult<T>> => {
-      const model: ModelKey = o.use === 'ask' ? askModel : 'haiku';
+      const model: ModelKey = o.use === 'ask' ? askModel : o.use === 'plan' ? planModel : o.use === 'notes' ? notesModel : 'haiku';
       const today = o.withToday
         ? todayContext({
             history: state.history,
@@ -66,7 +66,7 @@ export function useClaude() {
         throw err;
       }
     },
-    [key, askModel, stable, state.history, state.routines, dispatch],
+    [key, askModel, planModel, notesModel, stable, state.history, state.routines, dispatch],
   );
 
   return { ask, ready: !!key.trim() || !!devMock() };

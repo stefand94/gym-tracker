@@ -4,12 +4,13 @@
  * the supersets he likes, sized to the minutes he has. The rehab dose goes at the end.
  */
 
-import { MUSCLE_IDS, MUSCLE_LABELS, type MuscleId } from '../data/muscles';
+import { MUSCLE_IDS, MUSCLE_LABELS, WEEK_TARGETS, type MuscleId } from '../data/muscles';
 import type { Exercise, Lookup, Routine, RoutineBlock, RoutineItem, Workout } from '../types';
 import { heldBack } from './aiContext';
 import { exerciseGroup, type Group } from './groups';
 import { loadSince, PRIMARY_CREDIT, SECONDARY_CREDIT } from './muscleLoad';
 import { finishedNewestFirst, lastStation, stationKey } from './prefill';
+import { orderBlocks, tires } from './order';
 import { doseItems, findDoseBlock, type RehabState } from './rehab';
 
 export type Area = 'shoulders' | 'chest' | 'back' | 'arms' | 'core' | 'legs';
@@ -161,16 +162,19 @@ export function habits(history: Workout[], routines: Routine[]): Habits {
 
 /** Muscles that get worked by nearly everything: they don't steer the pick. */
 const IGNORE: MuscleId[] = ['neck', 'forearms'];
-const WEEK_TARGET = 10;
 const FATIGUE_FULL = 6;
-const FATIGUE_WEIGHT = 0.7;
+/** Sets in the last 48 h count fully against a muscle: a tired muscle waits, however far behind its week is. */
+const FATIGUE_WEIGHT = 1;
 /** Shoulders are a focus Stefan wants more of (a standing rule). */
 const SHOULDER_BONUS: Partial<Record<MuscleId, number>> = { sideDelts: 0.1, rearDelts: 0.1 };
 const LEAN_BONUS = 0.15;
 const FOCUS_BONUS = 0.5;
-/** A muscle well past its week's sets, or tired, counts against an exercise, but only so much. */
-const OVER = -0.5;
-const FLOOR = -0.6;
+/** Past its week's sets a muscle still counts against an exercise, at half the rate (a bit over beats a lot over). */
+const OVER_RATE = 0.5;
+const OVER_FLOOR = -1;
+/** An exercise done in the last session, or twice in the last week, gives way to another for the same muscles. */
+const REPEAT_LAST = 0.35;
+const REPEAT_WEEK = 0.15;
 
 function areaOf(m: MuscleId): Area | null {
   for (const a of AREAS) if (AREA_MUSCLES[a].includes(m)) return a;
@@ -197,8 +201,8 @@ function leanFrom(history: Workout[], lookup: Lookup): { lean: Group | null; las
   return { lean: null, last };
 }
 
-/** Exercises that can go in today's workout at all. */
-function allowed(ex: Exercise, opts: DailyOptions, rehab: RehabState | null, dose: Set<string>): boolean {
+/** Exercises that can go in today's workout at all (also applied to Claude's plan). */
+export function allowed(ex: Exercise, opts: DailyOptions, rehab: RehabState | null, dose: Set<string>): boolean {
   if (dose.has(ex.id) || ex.intervals || NOT_PROGRAMMED.test(ex.equipment)) return false;
   // grip-only and neck work (wrist curls, dead hangs) don't train what the day is picked for
   if (!ex.primary.length || ex.primary.every((m) => IGNORE.includes(m))) return false;
@@ -213,7 +217,7 @@ function allowed(ex: Exercise, opts: DailyOptions, rehab: RehabState | null, dos
 
 const setsFor = (ex: Exercise) => Math.min(4, Math.max(2, ex.defaults.sets || 3));
 
-/** The order inside the workout: heavy barbell lifts first, then the rest as picked, core last. */
+/** The order picked in: heavy barbell lifts first, core last (`orderBlocks` then fixes what would tire what). */
 function ordered(list: Exercise[]): Exercise[] {
   const rank = (e: Exercise) => (e.warmup ? 0 : exerciseGroup(e) === 'core' ? 2 : 1);
   return list
@@ -235,6 +239,8 @@ export function layoutBlocks(list: Exercise[], minutes: number, h: Habits, histo
   const station = new Map(list.map((e) => [e.id, lastStation(e.id, history)]));
   const score = (a: Exercise, b: Exercise): number => {
     if (a.primary.some((m) => b.primary.includes(m))) return -1;
+    // curls with rows, triceps with presses: the small one would tire the big one
+    if (tires(a, b) || tires(b, a)) return -1;
     if ((a.warmup || b.warmup) && minutes > 30) return -1;
     const ga = exerciseGroup(a);
     const gb = exerciseGroup(b);
@@ -295,12 +301,13 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
   const { lean, last } = leanFrom(history, lookup);
   const want = {} as Record<MuscleId, number>;
   for (const m of MUSCLE_IDS) {
-    if (IGNORE.includes(m)) {
+    if (IGNORE.includes(m) || !WEEK_TARGETS[m]) {
       want[m] = 0;
       continue;
     }
     // past the target still ranks muscles (a bit over beats a lot over), so the time always gets filled
-    const need = Math.max(OVER, 1 - week[m] / WEEK_TARGET);
+    const left = 1 - week[m] / WEEK_TARGETS[m];
+    const need = left >= 0 ? left : Math.max(OVER_FLOOR, left * OVER_RATE);
     const fatigue = Math.min(1, recent[m] / FATIGUE_FULL);
     const area = areaOf(m);
     let w = need - FATIGUE_WEIGHT * fatigue + (SHOULDER_BONUS[m] ?? 0);
@@ -315,8 +322,16 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
 
   const pool = exercises.filter((e) => allowed(e, opts, rehab, doseIds));
   // secondary muscles count for less here than in the load, so big lifts don't crowd out the rest
-  const value = (e: Exercise) =>
-    e.primary.reduce((s, m) => s + Math.max(FLOOR, want[m]), 0) + e.secondary.reduce((s, m) => s + Math.max(FLOOR, want[m]) * 0.35, 0);
+  const value = (e: Exercise) => e.primary.reduce((s, m) => s + want[m], 0) + e.secondary.reduce((s, m) => s + want[m] * 0.35, 0);
+  // variety: what he did last time, or twice this week, steps aside for another exercise for the same muscles
+  const lastIds = new Set(
+    last ? last.blocks.flatMap((b) => b.items.filter((i) => i.sets.some((x) => x.done)).map((i) => i.exerciseId)) : [],
+  );
+  const weekTimes = habits(
+    history.filter((w) => now.getTime() - new Date(w.startedAt).getTime() < 7 * 86400000),
+    [],
+  ).times;
+  const repeat = (e: Exercise) => (lastIds.has(e.id) ? REPEAT_LAST : 0) + ((weekTimes.get(e.id) ?? 0) >= 2 ? REPEAT_WEEK : 0);
   const inFocus = (e: Exercise) => !!opts.focus && e.primary.some((m) => AREA_MUSCLES[opts.focus!].includes(m));
   const familiar = (e: Exercise) => {
     const n = h.times.get(e.id) ?? 0;
@@ -342,7 +357,7 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
       if (chosen.some(same)) continue;
       const v = value(e);
       // a better-known exercise wins on a good value; on a poor one familiarity mustn't make it worse
-      const s = v >= 0 ? v * familiar(e) : v / familiar(e);
+      const s = (v >= 0 ? v * familiar(e) : v / familiar(e)) - repeat(e);
       if (s > bestScore) {
         best = e;
         bestScore = s;
@@ -350,17 +365,17 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
     }
     if (!best) break;
     const trial = ordered([...chosen, best]);
-    const fits = planMinutes(layoutBlocks(trial, minutes, h, history), lookup) <= budget + 3;
+    const fits = planMinutes(orderBlocks(layoutBlocks(trial, minutes, h, history), lookup).blocks, lookup) <= budget + 3;
     if (!fits && chosen.length >= 2) break;
     chosen.push(best);
     if (!h.times.has(best.id)) newOne = best.id;
     const sets = setsFor(best);
-    for (const m of best.primary) want[m] -= (sets * PRIMARY_CREDIT) / WEEK_TARGET;
-    for (const m of best.secondary) want[m] -= (sets * SECONDARY_CREDIT) / WEEK_TARGET;
+    for (const m of best.primary) if (WEEK_TARGETS[m]) want[m] -= (sets * PRIMARY_CREDIT) / WEEK_TARGETS[m];
+    for (const m of best.secondary) if (WEEK_TARGETS[m]) want[m] -= (sets * SECONDARY_CREDIT) / WEEK_TARGETS[m];
     if (!fits) break;
   }
 
-  const blocks = layoutBlocks(ordered(chosen), minutes, h, history);
+  const blocks = orderBlocks(layoutBlocks(ordered(chosen), minutes, h, history), lookup).blocks;
   const all = dose ? [...blocks, doseBlock!] : blocks;
 
   // name: the areas it does most for
@@ -379,7 +394,7 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
   // reason: the muscles most behind that it trains, and the lean
   const trained = new Set(chosen.flatMap((e) => e.primary));
   // core is in most sessions: name it only when it's the focus or nothing else is behind
-  const lagging = [...trained].filter((m) => !IGNORE.includes(m) && week[m] < WEEK_TARGET * 0.6);
+  const lagging = [...trained].filter((m) => !IGNORE.includes(m) && week[m] < WEEK_TARGETS[m] * 0.6);
   const notCore = lagging.filter((m) => areaOf(m) !== 'core');
   const behind = (opts.focus === 'core' || !notCore.length ? lagging : notCore).sort((a, b) => start[b] - start[a]).slice(0, 2);
   const anyThisWeek = MUSCLE_IDS.some((m) => week[m] > 0);
@@ -388,7 +403,7 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
   if (!anyThisWeek) parts.push('Nothing logged this week yet');
   else if (behind.length)
     parts.push(
-      `${joinNames(behind.map((m, i) => (i ? MUSCLE_LABELS[m].toLowerCase() : MUSCLE_LABELS[m])))} ${behind.length > 1 ? 'are' : 'is'} behind this week`,
+      `${joinNames(behind.map((m, i) => (i ? MUSCLE_LABELS[m].toLowerCase() : MUSCLE_LABELS[m])))} ${behind.length > 1 || MUSCLE_LABELS[behind[0]].endsWith('s') ? 'are' : 'is'} behind this week`,
     );
   else parts.push('Every muscle has had its sets this week: the most rested first');
   if (lean && last) parts.push(`leaning ${lean} after ${last.name}`);
