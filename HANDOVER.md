@@ -4,13 +4,18 @@ Where the gym tracker stands, for the next session to pick up. Read `CLAUDE.md` 
 rules for exercises and routines, and where everything lives. This file covers what changed recently, what's open, and
 how to work on it.
 
-_Last updated 2026-11-28._
+_Last updated 2026-12-02._
 
 ## State
 
-- **v1.3: Sonnet plans the day, per-muscle targets, a sound order, a model per task** (2026-11-28, not yet
-  committed when written). v1.2 (today's workout on Home, set times) is deployed. Check with `git status`, `git log` and `gh run list` what has
-  been committed, pushed and deployed.
+- **v1.3 is deployed** (`488b06f`, 2026-11-28): Sonnet plans the day, weekly targets per muscle, a sound exercise
+  order, a model per task in Settings. All its code is committed. Check with `git status`, `git log` and `gh run list`
+  before starting.
+- **Since v1.3** he has logged two workouts from the Today card (no `routineId`): "Chest + Shoulders" on 2026-11-30
+  (54 min: bench, incline DB press, fly + hammer curl, barbell curl, overhead press last, no rehab dose) and
+  "Shoulders + Back" on 2026-12-01 (66 min, ending with the rehab dose). From the logs alone you can't tell what
+  Sonnet planned from what he changed by hand: overhead press after flyes and curls breaks the order rule, and seated
+  cable row appears twice. **Ask him how Sonnet's plans felt before you tune anything.**
 - **Version label:** `APP_VERSION` in `src/version.ts` shows at the top right of every screen and in Settings. Bump it
   by 0.1 for each change set Stefan gets (0.9 → 1.0 → 1.1), so he can tell which one his phone is running.
 - `npm run check` passes: types, ESLint, Prettier and 182 tests. `npm run build` passes too (the warning that the
@@ -184,13 +189,17 @@ onMove)` lost its lifting state, `flushSync` and scroll anchoring; `LiftRow` and
 
 ## Open items and ideas
 
+- **Next, asked for (2026-11-28): raise the biceps and triceps targets.** Both are 12 sets a week in `WEEK_TARGETS`
+  (`src/data/muscles.ts`). He said "for future work, let's raise biceps and triceps". Confirm the number with him
+  (14–16 would be in line with chest and lats), then change it, check the tests in `daily.test.ts`, bump the version and
+  deploy. The targets show in Claude's MUSCLE LOAD context and drive the draft, so nothing else needs to change.
 - **Daily workout, not chosen (2026-11-27):** showing the time estimate on the card, trimming a workout that runs over,
   a nudge to Finish. Once a few weeks of `at` times exist, `blockMinutes` could learn his real set and rest times
   instead of the fixed guesses (0.75 min a set, 1.25 rest, 1.75 for heavy lifts).
 - **Idea, not started:** Ask chats live only in memory (`chats` in `AskSheet.tsx`), so they're gone when the app
   closes. Saving them on the device would let Stefan pick a conversation back up.
 
-None of these have been started. Ask Stefan before starting any of them.
+Only the arm targets were asked for. None of these have been started. Ask Stefan before starting any of the others.
 
 - **Carries as lengths: skipped** (2026-11-21). He does farmer carries on a track of roughly 10 m, so metres stay.
   If he asks again: reps = lengths, with a per-station length.
