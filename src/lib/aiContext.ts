@@ -132,9 +132,13 @@ function loadText(history: Workout[], lookup: Lookup, now = new Date()): string 
 function rehabText(r: RehabState | null): string {
   if (!r) return 'No rehab going on.';
   if (r.done) return `${r.area} rehab finished: leg work is allowed again; keep the small Nordic dose.`;
+  const mix =
+    r.phase === 2 || r.phase === 3
+      ? ' The dose block the app adds to every workout rotates phase 2 strength and phase 3 lengthened exercises (2 sets each, pain tracked).'
+      : '';
   return `${r.area} rehab in progress: phase ${r.phase} of ${r.maxPhase}, ${r.streak} good session(s) in a row${
     r.ready ? ', ready to move up' : ''
-  }${r.dropBack ? ', dropping back a phase' : ''}. No leg exercises outside the rehab dose block.`;
+  }${r.dropBack ? ', dropping back a phase' : ''}.${mix} No leg exercises outside the rehab dose block.`;
 }
 
 function stuckText(history: Workout[], routines: Routine[], lookup: Lookup, now: Date): string {

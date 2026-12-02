@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ROUTINES, getExercise } from '../data/library';
 import type { Workout } from '../types';
-import { doseItems, morningCheck, rehabState, verdict } from './rehab';
-import { setPain, workoutFromRoutine } from './workout';
+import { doseItems, morningCheck, rehabDose, rehabState, verdict } from './rehab';
+import { setPain, toggleSet, workoutFromRoutine } from './workout';
 
 const routines = ROUTINES;
 const phase = (n: number) => routines.find((r) => r.rehab?.phase === n)!;
@@ -65,12 +65,6 @@ describe('rehab', () => {
     const block = upper.blocks.find((b) => b.rehabDose)!;
     expect(doseItems(block, rehabState([], routines), routines)).toBe(block.items);
     const p2 = doseItems(block, rehabState(hist(session(2, 1)), routines), routines);
-    expect(p2.map((i) => i.exerciseId)).toEqual(
-      phase(2)
-        .blocks.flatMap((b) => b.items)
-        .slice(0, 2)
-        .map((i) => i.exerciseId),
-    );
     expect(p2.every((i) => i.trackPain && (i.sets ?? 0) <= 2)).toBe(true);
     const done = doseItems(block, rehabState(hist(session(4, 0), session(4, 1)), routines), routines);
     expect(done.map((i) => i.exerciseId)).toEqual(['nordic-curl']);
@@ -78,16 +72,16 @@ describe('rehab', () => {
 
   it('expands the dose when a routine starts', () => {
     const state = rehabState(hist(session(2, 1)), routines);
+    const items = doseItems(
+      upper.blocks.find((b) => b.rehabDose)!,
+      state,
+      routines,
+    );
     const w = workoutFromRoutine(upper, [], getExercise, new Date(), (b) => doseItems(b, state, routines));
     // the dose's two exercises come one after the other, each its own block
     const last = w.blocks.slice(-2);
     expect(last.map((b) => b.items.length)).toEqual([1, 1]);
-    expect(last.map((b) => b.items[0].exerciseId)).toEqual(
-      phase(2)
-        .blocks.flatMap((b) => b.items)
-        .slice(0, 2)
-        .map((i) => i.exerciseId),
-    );
+    expect(last.map((b) => b.items[0].exerciseId)).toEqual(items.map((i) => i.exerciseId));
     expect(last.every((b) => b.items[0].trackPain)).toBe(true);
   });
 
@@ -99,5 +93,78 @@ describe('rehab', () => {
     expect(morningCheck([w], nextDay)?.id).toBe(w.id);
     expect(morningCheck([{ ...w, nextDayPain: null }], nextDay)).toBeUndefined();
     expect(morningCheck([w], new Date(new Date(w.startedAt).getTime() + 5 * 86400_000))).toBeUndefined();
+  });
+});
+
+describe('the dose on phases 2 and 3', () => {
+  // he archived phase 1 to move on, so phase 2 is the first one left
+  const live = routines.filter((r) => r.rehab?.phase !== 1);
+  const block = upper.blocks.find((b) => b.rehabDose)!;
+  const start = Date.UTC(2026, 11, 2, 17);
+  const at = (d: number) => new Date(start + d * 86400_000);
+  const phaseOf = (id: string) =>
+    live.find((r) => r.rehab && r.rehab.phase < 4 && r.blocks.some((b) => b.items[0].exerciseId === id))?.rehab?.phase;
+  const dose = (h: Workout[], d: number) => rehabDose(block, rehabState(h, live), live, getExercise, at(d));
+  const ids = (h: Workout[], d: number) => dose(h, d).items.map((i) => i.exerciseId);
+  /** A daily workout that was just its dose, with this pain score, done or skipped. */
+  function daily(h: Workout[], d: number, pain?: number, skip = false): Workout {
+    let w = workoutFromRoutine(
+      { id: 'daily', name: 'Day', blocks: [block] },
+      h,
+      getExercise,
+      at(d),
+      (b) => rehabDose(b, rehabState(h, live), live, getExercise, at(d)).items,
+    );
+    for (const i of w.blocks.flatMap((b) => b.items)) if (!skip) i.sets.forEach((_, k) => (w = toggleSet(w, i.id, k)));
+    if (pain !== undefined) w = setPain(w, w.blocks[0].items[0].id, pain);
+    if (skip) w = { ...w, blocks: w.blocks.map((b) => ({ ...b, items: b.items.map((i) => ({ ...i, status: 'skipped' as const })) })) };
+    return { ...w, routineId: undefined, finishedAt: at(d + 0.04).toISOString() };
+  }
+
+  it('pairs a phase 2 exercise with a phase 3 one, a hinge with a curl, and rotates through all of them', () => {
+    const h: Workout[] = [];
+    const all = new Set<string>();
+    for (let n = 0; n < 8; n++) {
+      const plan = ids(h, n * 2);
+      expect(plan.map(phaseOf)).toEqual([2, 3]);
+      const hips = plan.map((id) => getExercise(id)!.primary.includes('glutes'));
+      expect(hips[0]).not.toBe(hips[1]);
+      plan.forEach((id) => all.add(id));
+      h.push(daily(h, n * 2, 0));
+    }
+    expect(all.size).toBe(7);
+    expect(ids([], 0)).toEqual(['single-leg-glute-bridge', 'slider-hamstring-curl']);
+  });
+
+  it('leaves phase 3 work out the day after it was done', () => {
+    const h = [daily([], 0, 0)];
+    expect(ids(h, 1).map(phaseOf)).toEqual([2, 2]);
+    expect(dose(h, 1).note).toMatch(/day off/);
+    expect(ids(h, 2).map(phaseOf)).toEqual([2, 3]);
+  });
+
+  it('follows the pain: phase 2 only over 2/10, back to the holds over 3/10 until a session goes well', () => {
+    expect(ids([daily([], 0, 3)], 3).map(phaseOf)).toEqual([2, 2]);
+    const bad = [daily([], 0, 5)];
+    expect(dose(bad, 3)).toMatchObject({ items: block.items, note: expect.stringMatching(/step back/) });
+    // worse the next morning counts too
+    expect(dose([{ ...daily([], 0, 1), nextDayPain: 4 }], 3).items).toBe(block.items);
+    // a workout with no score doesn't clear it; a good one does
+    const unscored = [...bad, daily(bad, 3)];
+    expect(dose(unscored, 6).items).toBe(block.items);
+    expect(ids([...unscored, daily(unscored, 6, 0)], 9).map(phaseOf)).toEqual([2, 3]);
+  });
+
+  it('moves on from an exercise he skipped, and skipped work needs no day off', () => {
+    const h = [daily([], 0, undefined, true)];
+    const plan = ids(h, 1);
+    expect(plan.map(phaseOf)).toEqual([2, 3]);
+    expect(plan).not.toContain('slider-hamstring-curl');
+  });
+
+  it('drops back from phase 3 to phase 2 work', () => {
+    const s = rehabState(hist(session(2, 0), session(2, 0), session(3, 5)), live)!;
+    expect(s).toMatchObject({ phase: 3, dropBack: true });
+    expect(doseItems(block, s, live, getExercise, at(9)).map((i) => phaseOf(i.exerciseId))).toEqual([2, 2]);
   });
 });

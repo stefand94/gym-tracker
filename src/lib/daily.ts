@@ -291,7 +291,7 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
 
   // the rehab dose, as it will be filled in when the workout starts
   const doseBlock = rehab ? findDoseBlock(routines, rehab.area) : null;
-  const dose: RoutineBlock | null = doseBlock ? { ...doseBlock, items: doseItems(doseBlock, rehab, routines, lookup) } : null;
+  const dose: RoutineBlock | null = doseBlock ? { ...doseBlock, items: doseItems(doseBlock, rehab, routines, lookup, now) } : null;
   const doseIds = new Set(dose?.items.map((i) => i.exerciseId));
   const doseMinutes = dose ? blockMinutes(dose, lookup) : 0;
 

@@ -15,7 +15,7 @@ import {
 } from '../lib/daily';
 import { asRoutine, DAILY_AI_SCHEMA, planPrompt, readDaily, tweakPrompt, type AiDaily, type RawDaily } from '../lib/dailyAi';
 import { routineMap } from '../lib/muscleLoad';
-import { doseItems, rehabState } from '../lib/rehab';
+import { doseItems, rehabDose, rehabState, type Dose } from '../lib/rehab';
 import { workoutFromRoutine } from '../lib/workout';
 import { useStore } from '../state/store';
 import { aiMessage, useClaude } from '../state/useClaude';
@@ -57,14 +57,27 @@ const draftKey = (blocks: RoutineBlock[]) => blocks.map((b) => b.items.map((i) =
 const choicesKey = (o: DailyOptions, finished: number) =>
   [o.minutes, o.focus ?? '', [...(o.avoid ?? [])].sort().join('+'), finished].join('|');
 
-function PlanList({ blocks, newIds }: { blocks: RoutineBlock[]; newIds: string[] }) {
+/** The hamstring work at the end, as it will be filled in when the workout starts. */
+function DoseRow({ dose }: { dose: Dose }) {
+  return (
+    <li className="plan-dose">
+      Hamstring rehab{dose.note && <span className="dim"> ({dose.note})</span>}
+      {dose.items.map((i) => (
+        <div key={i.exerciseId}>
+          {getExercise(i.exerciseId)?.name ?? i.exerciseId}
+          {i.sets ? <span className="dim"> · {i.sets} sets</span> : null}
+        </div>
+      ))}
+    </li>
+  );
+}
+
+function PlanList({ blocks, newIds, dose }: { blocks: RoutineBlock[]; newIds: string[]; dose: (b: RoutineBlock) => Dose }) {
   return (
     <ol className="plan daily-plan">
       {blocks.map((b, n) =>
         b.rehabDose ? (
-          <li key={n} className="plan-dose">
-            Hamstring dose <span className="dim">(your rehab phase)</span>
-          </li>
+          <DoseRow key={n} dose={dose(b)} />
         ) : (
           <li key={n} className={b.superset ? 'plan-ss' : ''}>
             {b.superset && <span className="badge badge-ss">Superset</span>}
@@ -139,7 +152,7 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
     setPlanning(true);
     setError(null);
     const doseMinutes = planMinutes(
-      draft.routine.blocks.filter((b) => b.rehabDose),
+      draft.routine.blocks.filter((b) => b.rehabDose).map((b) => ({ ...b, items: doseItems(b, rehab, state.routines, getExercise) })),
       getExercise,
     );
     try {
@@ -322,7 +335,7 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
       )}
 
       {hasWork ? (
-        <PlanList blocks={shown.blocks} newIds={shown.newIds} />
+        <PlanList blocks={shown.blocks} newIds={shown.newIds} dose={(b) => rehabDose(b, rehab, state.routines, getExercise)} />
       ) : (
         <div className="small dim daily-empty">Nothing fits those choices. Try avoiding less.</div>
       )}

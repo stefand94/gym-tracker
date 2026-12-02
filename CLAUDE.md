@@ -110,6 +110,10 @@ sessions running at one weight. Needs 4 sessions since the last fix, counts stat
 carries, sleds, jumps, throws and intervals. The item carries `stall`; the card offers a ~10% reset, two other sets × reps
 (saved to the routine), a swap, or not now; the pick is stored as `stallFix` and detection counts from there. Go-up wins
 over it. Claude sees the list as STUCK in its context.
+**Rehab dose** (`rehabDose` in `src/lib/rehab.ts`, ends every workout): on phases 2 and 3 it pairs one phase 2 exercise with one
+phase 3 exercise, the ones that came up longest ago, a hinge/bridge with a curl, 2 sets each. Phase 3 work waits 36 h after the
+last time; pain 3/10 last time means phase 2 only; over 3 (or worse next morning) means a phase back until a scored session
+goes well. The Today card lists its exercises and says why when it's lighter. These don't count towards passing a phase: only phase routines do.
 Hamstring rehab has 4 phases; phase 4 is back to running (walk–jog intervals), and legs stay held back until it's passed.
 Per-item `sets/reps/seconds/weight/station` are optional (`station` is a free-text machine/cable tag like "Upstairs 1"; weights pre-fill from the last time on the same station); when a workout starts, sets pre-fill from the last time the
 exercise was done, then routine values, then exercise defaults.

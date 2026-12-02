@@ -8,7 +8,8 @@ _Last updated 2026-12-02._
 
 ## State
 
-- **v1.3 is deployed** (`488b06f`, 2026-11-28): Sonnet plans the day, weekly targets per muscle, a sound exercise
+- **v1.4 is deployed** (2026-12-02): phase 2 and 3 rehab work in the daily workout. See below.
+- **v1.3 was deployed before it** (`488b06f`, 2026-11-28): Sonnet plans the day, weekly targets per muscle, a sound exercise
   order, a model per task in Settings. All its code is committed. Check with `git status`, `git log` and `gh run list`
   before starting.
 - **Since v1.3** he has logged two workouts from the Today card (no `routineId`): "Chest + Shoulders" on 2026-11-30
@@ -18,12 +19,22 @@ _Last updated 2026-12-02._
   cable row appears twice. **Ask him how Sonnet's plans felt before you tune anything.**
 - **Version label:** `APP_VERSION` in `src/version.ts` shows at the top right of every screen and in Settings. Bump it
   by 0.1 for each change set Stefan gets (0.9 → 1.0 → 1.1), so he can tell which one his phone is running.
-- `npm run check` passes: types, ESLint, Prettier and 182 tests. `npm run build` passes too (the warning that the
+- `npm run check` passes: types, ESLint, Prettier and 187 tests. `npm run build` passes too (the warning that the
   main chunk is over 500 kB is expected).
 - Stefan uses the app on his phone as an installed PWA, often while driving this session over Remote Control. Keep
   replies short and plain, and ask one clear question when something is his call.
 
 ## Recently built (newest first)
+
+0. **v1.4: phase 2 and 3 rehab in normal workouts** (2026-12-02, from Stefan: include some of phases 2 and 3 in his
+   normal workouts; running feels fine). He archived phase 1 in the app on 2026-12-01, so he's on phase 2.
+   - `rehabDose` in `rehab.ts` (the rules are in `CLAUDE.md`); `doseItems` is now just its items. `RehabState` gained
+     `pain` (latest scored verdict) and `last` (when each exercise came up and was done).
+   - With phase 1 archived, `dropBack` can't fire on phase 2; the dose uses `pain` instead and goes back to the holds.
+   - `TodayCard` lists the dose's exercises; `readDaily` and the plan prompt time the real dose, not the holds.
+   - Leg work outside the dose is still held back, and the daily dose doesn't count towards passing a phase.
+   - Checked at 402×874 with made-up history (the mix, Start, the step back after 5/10). On his real data the next
+     dose is single-leg glute bridge + slider hamstring curl. **Stefan needs to try it on his phone.**
 
 1. **v1.3: Sonnet plans the day** (2026-11-28, from Stefan: Haiku's tweaks and the draft repeated the same work and
    missed the muscles he wanted; he wants more AI in the plan, a model he can pick per task, variety alongside his
@@ -198,6 +209,11 @@ onMove)` lost its lifting state, `flushSync` and scroll anchoring; `LiftRow` and
   instead of the fixed guesses (0.75 min a set, 1.25 rest, 1.75 for heavy lifts).
 - **Idea, not started:** Ask chats live only in memory (`chats` in `AskSheet.tsx`), so they're gone when the app
   closes. Saving them on the device would let Stefan pick a conversation back up.
+
+- **Rehab progress, his call:** should good daily doses count towards passing phases 2 and 3 (today only the phase
+  routines do, so legs stay held back unless he does those)?
+- **The app's draft leans on core** (seen on his real data, 2026-12-02): at 30 min it was three core exercises. Sonnet's
+  plan replaces it, so it only shows without a key or when the call fails. A cap on core exercises would fix it.
 
 Only the arm targets were asked for. None of these have been started. Ask Stefan before starting any of the others.
 

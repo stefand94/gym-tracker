@@ -9,7 +9,7 @@ import { routinesText } from './aiContext';
 import { checkPlan, PLAN_SCHEMA, type AiPlan } from './aiValidate';
 import { allowed, AREA_MUSCLES, AVOID_LABELS, blockMinutes, DAILY_ID, habits, planMinutes, type Area, type DailyOptions } from './daily';
 import { orderBlocks } from './order';
-import type { RehabState } from './rehab';
+import { doseItems, type RehabState } from './rehab';
 
 export const DAILY_AI_SCHEMA = {
   type: 'object',
@@ -136,7 +136,11 @@ export function readDaily(raw: RawDaily, ctx: ReadCtx): AiDaily | null {
   const ordered = orderBlocks(blocks, lookup);
   blocks = ordered.blocks;
   dropped.push(...ordered.moved);
-  const doseMinutes = planMinutes(dose, lookup);
+  // timed as the dose will be filled in when the workout starts
+  const doseMinutes = planMinutes(
+    dose.map((b) => ({ ...b, items: doseItems(b, rehab, ctx.routines, lookup) })),
+    lookup,
+  );
   while (blocks.length > 2 && planMinutes(blocks, lookup) + doseMinutes > opts.minutes + 5) {
     const last = blocks.pop()!;
     dropped.push(`Left out ${last.items.map((i) => lookup(i.exerciseId)?.name ?? i.exerciseId).join(' + ')}: over ${opts.minutes} min`);

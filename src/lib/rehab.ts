@@ -42,8 +42,24 @@ export interface RehabState {
   dropBack: boolean;
   /** All phases passed: back to normal training. */
   done: boolean;
+  /** How the latest pain-tracked workout with a score went; a workout without one doesn't clear a bad one. */
+  pain: Verdict;
+  /** When each exercise was last in a workout (`seen`, skipped too) and last done (`done`), as ISO times. */
+  last: { seen: Map<string, string>; done: Map<string, string> };
   /** The routine to do next (current phase, the next one when ready, the previous one when dropping back). */
   next?: Routine;
+}
+
+/** When each exercise last came up and was last done, from finished workouts, newest first. */
+function lastTimes(finished: Workout[]): RehabState['last'] {
+  const seen = new Map<string, string>();
+  const done = new Map<string, string>();
+  for (const w of finished)
+    for (const i of w.blocks.flatMap((b) => b.items)) {
+      if (!seen.has(i.exerciseId)) seen.set(i.exerciseId, w.startedAt);
+      if (!done.has(i.exerciseId) && i.status !== 'skipped' && i.sets.some((s) => s.done)) done.set(i.exerciseId, w.startedAt);
+    }
+  return { seen, done };
 }
 
 const phaseRoutines = (routines: Routine[], area: RehabArea) =>
@@ -78,8 +94,14 @@ export function rehabState(history: Workout[], routines: Routine[], area: RehabA
     ready = false;
     phase = maxPhase + 1;
   }
+  const pain =
+    finished
+      .filter(tracksPain)
+      .map(verdict)
+      .find((v) => v !== 'unknown') ?? 'unknown';
   const want = dropBack ? phase - 1 : ready ? phase + 1 : phase;
-  return { area, phase, maxPhase, streak, ready, dropBack, done, next: phases.find((r) => r.rehab!.phase === want) };
+  const next = phases.find((r) => r.rehab!.phase === want);
+  return { area, phase, maxPhase, streak, ready, dropBack, done, pain, last: lastTimes(finished), next };
 }
 
 /** Prevention dose once rehab is done. */
@@ -93,8 +115,8 @@ export const DEFAULT_DOSE: Record<RehabArea, RoutineBlock> = {
     superset: true,
     rehabDose: 'hamstring',
     items: [
-      { exerciseId: 'hamstring-iso-bridge', sets: 3, seconds: 30 },
-      { exerciseId: 'glute-bridge', sets: 2, reps: 12 },
+      { exerciseId: 'hamstring-iso-bridge', sets: 3, seconds: 30, trackPain: true },
+      { exerciseId: 'glute-bridge', sets: 2, reps: 12, trackPain: true },
     ],
   },
 };
@@ -110,28 +132,81 @@ export function findDoseBlock(routines: Routine[], area: RehabArea): RoutineBloc
   return DEFAULT_DOSE[area];
 }
 
+/** The strength and lengthened phases: on either, the dose takes one exercise from each. */
+const STRENGTH = 2;
+const LENGTHENED = 3;
+/** Lengthened work (Nordics, RDLs) waits this long after the last time, so never two days running. */
+const LENGTHENED_REST_MS = 36 * 3600_000;
+
+export interface Dose {
+  items: RoutineItem[];
+  /** Why it's lighter than usual today, for the screen. */
+  note?: string;
+}
+
 /**
- * Items for a `rehabDose` block: as written while on phase 1; later the first two exercises of the
- * phase you're on (one back if dropping back) at 2 sets; the maintenance dose once done.
+ * What a `rehabDose` block is today:
+ * - phase 1: the block as written (holds);
+ * - phases 2 and 3: one strength (phase 2) and one lengthened (phase 3) exercise, each the one that came up longest
+ *   ago, one a hip hinge or bridge and the other a curl. Two strength ones when lengthened work was done in the last
+ *   36 h or pain was over 2/10 last time;
+ * - phase 4: its first two exercises that aren't intervals;
+ * - after a bad session (over 3/10, or worse next morning): one phase back;
+ * - rehab done: the maintenance dose.
+ * Two sets each, pain tracked.
  */
-export function doseItems(
+export function rehabDose(
   block: RoutineBlock,
   state: RehabState | null,
   routines: Routine[],
-  /** Lets the dose skip interval work (walk–jog stays in the phase session). */
+  /** Lets the dose skip interval work (walk–jog stays in the phase session) and tell hinges from curls. */
   lookup?: (id: string) => Exercise | undefined,
-): RoutineItem[] {
-  if (!block.rehabDose || !state || state.area !== block.rehabDose) return block.items;
-  if (state.done) return MAINTENANCE[block.rehabDose];
-  const phase = state.dropBack ? state.phase - 1 : state.phase;
-  const source = phaseRoutines(routines, state.area).find((r) => r.rehab!.phase === phase);
-  if (phase <= 1 || !source) return block.items;
-  return source.blocks
-    .flatMap((b) => b.items)
-    .filter((i) => !lookup?.(i.exerciseId)?.intervals)
-    .slice(0, 2)
-    .map((i) => ({ ...i, sets: Math.min(i.sets ?? 2, 2), trackPain: true }));
+  now = new Date(),
+): Dose {
+  if (!block.rehabDose || !state || state.area !== block.rehabDose) return { items: block.items };
+  if (state.done) return { items: MAINTENANCE[block.rehabDose] };
+  const itemsOf = (phase: number): RoutineItem[] =>
+    (phaseRoutines(routines, state.area).find((r) => r.rehab!.phase === phase)?.blocks ?? [])
+      .flatMap((b) => b.items)
+      .filter((i) => !lookup?.(i.exerciseId)?.intervals);
+  const dose = (items: RoutineItem[]) => items.map((i) => ({ ...i, sets: Math.min(i.sets ?? 2, 2), trackPain: true }));
+
+  const back = state.dropBack || state.pain === 'bad';
+  const phase = back ? state.phase - 1 : state.phase;
+  const note = back ? 'a step back: pain went up last time' : undefined;
+  if (phase <= 1) return { items: block.items, note };
+  if (phase > LENGTHENED) {
+    const items = itemsOf(phase).slice(0, 2);
+    return { items: items.length ? dose(items) : block.items, note };
+  }
+
+  const oldestFirst = (items: RoutineItem[]) => {
+    const at = (i: RoutineItem) => state.last.seen.get(i.exerciseId) ?? '';
+    return [...items].sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
+  };
+  const hip = (i: RoutineItem) => !!lookup?.(i.exerciseId)?.primary.includes('glutes');
+  const strength = oldestFirst(itemsOf(STRENGTH));
+  const lengthened = oldestFirst(itemsOf(LENGTHENED));
+  const rested = lengthened.every((i) => {
+    const at = state.last.done.get(i.exerciseId);
+    return !at || now.getTime() - new Date(at).getTime() >= LENGTHENED_REST_MS;
+  });
+  const sore = back || state.pain === 'ok';
+  const hard = rested && !sore ? lengthened[0] : undefined;
+  const first = hard ?? strength[0];
+  if (!first) return { items: block.items, note };
+  const rest = strength.filter((i) => i.exerciseId !== first.exerciseId);
+  const second = rest.find((i) => hip(i) !== hip(first)) ?? rest[0];
+  // the strength one goes first: it warms the hamstring up for the lengthened one
+  const items = [...(second ? [second] : []), first];
+  return {
+    items: dose(items),
+    note: note ?? (sore ? 'phase 2 only: pain was over 2/10 last time' : rested ? undefined : 'phase 2 only: phase 3 work needs a day off'),
+  };
 }
+
+/** Just the exercises of today's dose (see `rehabDose`). */
+export const doseItems = (...args: Parameters<typeof rehabDose>): RoutineItem[] => rehabDose(...args).items;
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
