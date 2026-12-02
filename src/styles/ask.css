@@ -102,6 +102,55 @@
   color: var(--text);
 }
 
+/* a plan whose exercises can be swapped: each one is a button */
+.plan > .plan-tap {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.plan > .plan-tap::before {
+  top: 12px;
+}
+
+.plan-tap .badge {
+  margin: 10px 0 0;
+}
+
+.plan-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.plan-row:active {
+  opacity: 0.55;
+}
+
+.plan-swap {
+  display: grid;
+  flex: none;
+  color: var(--text-dim);
+}
+
+.plan-swap svg {
+  width: 18px;
+  height: 18px;
+}
+
+.plan-was {
+  display: block;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
 .ask-dropped {
   margin: 0;
   padding-left: 18px;

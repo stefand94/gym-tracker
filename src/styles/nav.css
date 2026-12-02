@@ -17,7 +17,7 @@
   max-width: 560px;
   margin: 0 auto;
   display: grid;
-  /* four tabs, five while a workout is on */
+  /* five tabs, six while a workout is on */
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   height: var(--nav-h);

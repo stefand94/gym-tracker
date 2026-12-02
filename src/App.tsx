@@ -1,12 +1,13 @@
 import { useEffect } from 'react';
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { IconBody, IconChart, IconDumbbell, IconHistory, IconHome } from './components/Icons';
+import { IconBody, IconChart, IconDumbbell, IconHistory, IconHome, IconTarget } from './components/Icons';
 import { Body } from './screens/Body';
 import { HistoryDetail, HistoryList } from './screens/History';
 import { Home } from './screens/Home';
 import { Progress } from './screens/Progress';
 import { RoutineEditor } from './screens/RoutineEditor';
 import { Settings } from './screens/Settings';
+import { Target } from './screens/Target';
 import { WorkoutScreen } from './screens/WorkoutScreen';
 import { useStore } from './state/store';
 import { useSync } from './state/useSync';
@@ -18,6 +19,7 @@ function Nav() {
   const tabs = [
     { to: '/', label: 'Home', icon: <IconHome />, end: true },
     ...(state.active ? [{ to: '/workout', label: 'Workout', icon: <IconDumbbell />, live: true }] : []),
+    { to: '/target', label: 'Target', icon: <IconTarget /> },
     { to: '/body', label: 'Body', icon: <IconBody /> },
     { to: '/progress', label: 'Progress', icon: <IconChart /> },
     { to: '/history', label: 'History', icon: <IconHistory /> },
@@ -53,6 +55,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/workout" element={<WorkoutScreen />} />
+          <Route path="/target" element={<Target />} />
           <Route path="/body" element={<Body />} />
           <Route path="/progress" element={<Progress />} />
           <Route path="/progress/:id" element={<Progress />} />

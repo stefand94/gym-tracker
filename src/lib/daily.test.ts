@@ -7,14 +7,16 @@ import {
   blockMinutes,
   buildDaily,
   defaultMinutes,
-  habits,
+  isMainLift,
   layoutBlocks,
   learnPace,
   maxCore,
   planMinutes,
+  timesDone,
   type DailyOptions,
 } from './daily';
 import { exerciseGroup } from './groups';
+import { kitFits, learn } from './learn';
 import { tires } from './order';
 import { rehabState } from './rehab';
 import { toggleSet, workoutFromRoutine } from './workout';
@@ -53,13 +55,13 @@ describe('daily workout', () => {
     expect(defaultMinutes(new Date(Date.UTC(2026, 10, 28, 12)))).toBe(60);
   });
 
-  it('is built from what he does, with at most two new exercises', () => {
+  it('is built from what he does, with at most one new exercise', () => {
     const p = run(habit);
     const done = new Set(habit.flatMap((w) => w.blocks.flatMap((b) => b.items.map((i) => i.exerciseId))));
     const fresh = ids(p.routine).filter((id) => !done.has(id));
-    expect(fresh.length).toBeLessThanOrEqual(2);
+    expect(fresh.length).toBeLessThanOrEqual(1);
     expect([...p.newIds].sort()).toEqual([...fresh].sort());
-    expect(run(habit, { minutes: 30 }).newIds.length).toBeLessThanOrEqual(1);
+    expect(run(habit, { minutes: 30 }).newIds).toEqual([]);
     expect(ids(p.routine).length).toBeGreaterThanOrEqual(4);
   });
 
@@ -103,7 +105,7 @@ describe('daily workout', () => {
   });
 
   it('reuses the supersets he does', () => {
-    const h = habits(habit, []);
+    const h = learn(habit, [], {}, now);
     const list = ['hammer-curl', 'dumbbell-shoulder-press', 'dumbbell-fly', 'plank', 'side-plank'].map((id) => getExercise(id)!);
     const blocks = layoutBlocks(list, 45, h, habit).map((b) => b.items.map((i) => i.exerciseId).join('+'));
     // hammer curl goes with the fly he always pairs it with, not the press next to it; core pairs with core
@@ -119,6 +121,36 @@ describe('daily workout', () => {
       expect(a.primary.some((m) => c.primary.includes(m))).toBe(false);
       expect(a.warmup || c.warmup).toBeFalsy();
     }
+  });
+
+  it('starts with a main lift he does and supersets only kit that goes together', () => {
+    for (const minutes of [30, 45, 60, 75]) {
+      const blocks = run(habit, { minutes }).routine.blocks.filter((b) => !b.rehabDose);
+      expect(isMainLift(getExercise(blocks[0].items[0].exerciseId)!)).toBe(true);
+      for (const b of blocks.filter((x) => x.superset)) {
+        const [a, c] = b.items.map((i) => getExercise(i.exerciseId)!);
+        const his = ['triceps-rope-pushdown+face-pull', 'hammer-curl+dumbbell-fly', 'lateral-raise+rear-delt-fly'];
+        expect(kitFits(a, c) || his.includes(`${a.id}+${c.id}`), `${a.id} + ${c.id}`).toBe(true);
+      }
+    }
+  });
+
+  it('trains the picked muscles, with more sets or more exercises', () => {
+    const p = run(habit, { targets: ['biceps', 'triceps'], volume: 'exercises' });
+    const hits = ids(p.routine).filter((id) => getExercise(id)!.primary.some((m) => m === 'biceps' || m === 'triceps'));
+    expect(hits.length).toBeGreaterThanOrEqual(Math.floor((ids(p.routine).length * 2) / 3));
+    // each picked muscle gets one before another gets a second
+    const five = ids(run(habit, { targets: ['obliques', 'lats', 'traps', 'sideDelts', 'chest'], minutes: 75 }).routine);
+    for (const m of ['obliques', 'lats', 'traps', 'sideDelts', 'chest'] as const)
+      expect(five.some((id) => getExercise(id)!.primary.includes(m))).toBe(true);
+    const sets = run(habit, { targets: ['biceps', 'triceps'], volume: 'sets' });
+    expect(ids(sets.routine).length).toBeLessThan(ids(p.routine).length);
+  });
+
+  it('never plans what he ruled out', () => {
+    const planPrefs = { 'barbell-bench-press': { plan: 'never' as const, updatedAt: now.toISOString() } };
+    const input = { history: habit, routines: ROUTINES, exercises: EXERCISES, lookup: getExercise, rehab: null, planPrefs, now };
+    expect(ids(buildDaily(input, { minutes: 75 }).routine)).not.toContain('barbell-bench-press');
   });
 
   it('follows a focus and an avoid', () => {
@@ -183,7 +215,7 @@ describe('daily workout', () => {
     const p = run([...habit, last], { minutes: 60 });
     const plan = ids(p.routine);
     // where he has another exercise for the muscle, it takes the turn (lateral raises are his only side-delt isolation)
-    for (const id of ['lat-pulldown', 'rear-delt-fly', 'plank']) expect(plan).not.toContain(id);
+    for (const id of ['lat-pulldown', 'rear-delt-fly']) expect(plan).not.toContain(id);
     expect(plan.indexOf('lateral-raise')).not.toBe(0);
   });
 
@@ -195,13 +227,13 @@ describe('daily workout', () => {
     expect(core(run([upper], { minutes: 45, focus: 'core' }))).toBeGreaterThan(1);
   });
 
-  it('steps away from an exercise done often in the last two weeks', () => {
+  it('steps away from an exercise done very often in the last two weeks', () => {
     const base = [did([one('hammer-curl'), one('barbell-curl'), one('ez-bar-curl'), one('triceps-pushdown'), one('dip')], 20)];
-    const often = [4, 8, 12].map((d) => did([one('lateral-raise')], d)).concat([did([one('cable-lateral-raise')], 20)]);
-    const plan = ids(run([...base, ...often], { focus: 'shoulders', minutes: 30 }).routine);
-    expect(plan).not.toContain('lateral-raise');
+    const often = [3, 4, 6, 8, 10, 12].map((d) => did([one('hammer-curl', 1)], d));
+    const plan = ids(run([...base, ...often], { focus: 'arms', minutes: 30 }).routine);
+    expect(plan).not.toContain('hammer-curl');
     // in two blocks of one workout it's still one session
-    expect(habits([did([one('face-pull'), one('face-pull')], 2)], []).times.get('face-pull')).toBe(1);
+    expect(timesDone([did([one('face-pull'), one('face-pull')], 2)]).get('face-pull')).toBe(1);
   });
 
   it('leaves out what he dislikes or has no kit for, and prefers free weights to cables', () => {

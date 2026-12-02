@@ -21,6 +21,7 @@ export function useSync() {
       customExercises: s.customExercises,
       remoteShas: s.remoteShas,
       videos: s.videos,
+      planPrefs: s.planPrefs,
     });
     if (result.error) dispatch({ type: 'syncError', error: result.error, completed: result.completed });
     else dispatch({ type: 'syncDone', completed: result.completed, at: new Date().toISOString() });

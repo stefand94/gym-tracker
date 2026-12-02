@@ -155,6 +155,32 @@ export interface WorkoutBlock {
   rehabDose?: RehabArea;
 }
 
+/** Why an exercise was swapped out before starting; "taken" doesn't count against it. */
+export type SwapReason = 'taken' | 'today' | 'dislike';
+
+/** One swap made on a plan before starting it. */
+export interface PlanSwap {
+  from: string;
+  to: string;
+  why?: SwapReason;
+}
+
+/** The plan a workout was started from, before any swaps, so the app can learn from what was changed (lib/learn.ts). */
+export interface PlannedWorkout {
+  /** Where the plan came from: Claude, the app's draft on Home, or the Target tab. */
+  by: 'claude' | 'app' | 'target';
+  /** Exercise ids block by block, the rehab dose left out. */
+  blocks: string[][];
+  swaps?: PlanSwap[];
+}
+
+/** Stefan's own correction to what the app learned, for an exercise id or a pair ("a|b"). */
+export interface PlanPref {
+  /** 'auto' = no correction (kept so taking one back syncs). */
+  plan: 'more' | 'less' | 'never' | 'auto';
+  updatedAt: string;
+}
+
 export interface Workout {
   id: string;
   routineId?: string;
@@ -162,6 +188,8 @@ export interface Workout {
   startedAt: string;
   finishedAt?: string;
   blocks: WorkoutBlock[];
+  /** Set when it was started from a plan (Today or Target). */
+  planned?: PlannedWorkout;
   /** 0–10 pain the morning after (rehab check-in); null = dismissed without answering. */
   nextDayPain?: number | null;
   /** Free-text note about the whole session: all its messages, one per line. */

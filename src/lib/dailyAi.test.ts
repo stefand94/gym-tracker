@@ -45,26 +45,34 @@ describe("Claude's daily plan", () => {
     expect(p).toMatch(/notes/);
   });
 
-  it('names what he has done too often lately and what to bring back, but not the rehab dose', () => {
+  it('names what he has done most lately and what to bring back, but not the rehab dose', () => {
     const curl = { items: [{ exerciseId: 'hammer-curl' }] };
     const dose = { rehabDose: 'hamstring' as const, items: [{ exerciseId: 'glute-bridge' }] };
-    const h = [1, 4, 8]
+    const h = [1, 4, 8, 11]
       .map((d) => did([curl, dose], d))
       .concat(did([{ items: [{ exerciseId: 'cable-y-raise' }, { exerciseId: 'leg-extension' }] }], 20));
     const text = varietyText({ minutes: 45 }, h, getExercise, rehabState(h, ROUTINES), now).join('\n');
-    expect(text).toMatch(/too often .*hammer-curl ×3/);
+    expect(text).toMatch(/Done most .*hammer-curl ×4/);
     expect(text).toMatch(/bring back: cable-y-raise/);
     expect(text).not.toMatch(/glute-bridge|leg-extension/);
     expect(planPrompt({ minutes: 45 }, 8, h, getExercise, null)).toMatch(/At most 1 core exercise\./);
   });
 
   it('keeps a good plan, marks the new exercises and ends with the rehab dose', () => {
-    const p = readDaily(raw('seated-cable-row', ['lateral-raise', 'face-pull'], 'plank'), ctx())!;
+    const p = readDaily(raw('seated-cable-row', ['lateral-raise', 'rear-delt-fly'], 'plank'), ctx())!;
     expect(p.name).toBe('Back + Shoulders');
-    expect(ids(p)).toEqual(['seated-cable-row', 'lateral-raise+face-pull', 'plank']);
-    expect(p.newIds).toEqual(['seated-cable-row', 'lateral-raise', 'face-pull', 'plank']);
+    expect(ids(p)).toEqual(['seated-cable-row', 'lateral-raise+rear-delt-fly', 'plank']);
+    expect(p.newIds).toEqual(['seated-cable-row', 'lateral-raise', 'rear-delt-fly', 'plank']);
     expect(p.blocks.at(-1)?.rehabDose).toBe('hamstring');
     expect(p.dropped).toEqual([]);
+  });
+
+  it('splits a superset of dumbbells with a cable, unless he asked for it', () => {
+    const plan = raw('lat-pulldown', ['hammer-curl', 'triceps-rope-pushdown']);
+    const p = readDaily(plan, ctx())!;
+    expect(ids(p)).toEqual(['lat-pulldown', 'hammer-curl', 'triceps-rope-pushdown']);
+    expect(p.dropped.join()).toMatch(/not supersetted/);
+    expect(ids(readDaily(plan, ctx({ asked: true, keepSupersets: true }))!)).toContain('hammer-curl+triceps-rope-pushdown');
   });
 
   it('drops unknown ids, leg work during the rehab and functional kit', () => {

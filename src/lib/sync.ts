@@ -1,4 +1,4 @@
-import type { Exercise, Routine, Workout } from '../types';
+import type { Exercise, PlanPref, Routine, Workout } from '../types';
 import type { QueueOp, RemoteData, SyncSettings, VideoPin } from '../state/store';
 import { merge3, mergeForPush, mergeKeyed } from './merge';
 
@@ -21,6 +21,7 @@ function idFromPath(path: string): string | null {
 const routinePath = (id: string) => `routines/${id}.json`;
 const CUSTOM_PATH = 'exercises/custom.json';
 const VIDEOS_PATH = 'exercises/videos.json';
+const PLAN_PREFS_PATH = 'exercises/plan-prefs.json';
 
 /** Routine id from routines/<id>.json */
 export function routineIdFromPath(path: string): string | null {
@@ -166,6 +167,9 @@ const putCustomExercises = (s: SyncSettings, local: Exercise[]) =>
 const putVideos = (s: SyncSettings, local: Record<string, VideoPin>) =>
   mergePut<Record<string, VideoPin>>(s, VIDEOS_PATH, {}, (remote) => mergeKeyed(remote, local), 'Save pinned videos');
 
+const putPlanPrefs = (s: SyncSettings, local: Record<string, PlanPref>) =>
+  mergePut<Record<string, PlanPref>>(s, PLAN_PREFS_PATH, {}, (remote) => mergeKeyed(remote, local), 'Save plan preferences');
+
 async function deleteWorkout(s: SyncSettings, path: string): Promise<void> {
   const sha = await existingSha(s, path);
   if (!sha) return;
@@ -213,6 +217,7 @@ async function pullAll(s: SyncSettings, known: Set<string>, shas: Record<string,
     if (routineIdFromPath(t.path)) out.remote.routines.push(await raw<Routine>(s, t.path));
     else if (t.path === CUSTOM_PATH) out.remote.customExercises = await raw<Exercise[]>(s, t.path);
     else if (t.path === VIDEOS_PATH) out.remote.videos = await raw<Record<string, VideoPin>>(s, t.path);
+    else if (t.path === PLAN_PREFS_PATH) out.remote.planPrefs = await raw<Record<string, PlanPref>>(s, t.path);
     else continue;
     out.remote.shas[t.path] = t.sha;
   }
@@ -237,6 +242,7 @@ export interface SyncInput {
   customExercises: Exercise[];
   remoteShas: Record<string, string>;
   videos?: Record<string, VideoPin>;
+  planPrefs?: Record<string, PlanPref>;
 }
 
 export interface RunResult {
@@ -248,7 +254,7 @@ export interface RunResult {
 }
 
 export async function runSync(s: SyncSettings, input: SyncInput): Promise<RunResult> {
-  const { queue, history, routines, customExercises, remoteShas, videos = {} } = input;
+  const { queue, history, routines, customExercises, remoteShas, videos = {}, planPrefs = {} } = input;
   const completed: QueueOp[] = [];
   const merged: Workout[] = [];
   // shas of what we pushed, so the pull below doesn't download our own copies again
@@ -271,6 +277,8 @@ export async function runSync(s: SyncSettings, input: SyncInput): Promise<RunRes
         if (r) record(routinePath(r.id), await putRoutine(s, r));
       } else if (kind === 'videos') {
         await putVideos(s, videos);
+      } else if (kind === 'planPrefs') {
+        await putPlanPrefs(s, planPrefs);
       } else {
         await putCustomExercises(s, customExercises);
       }

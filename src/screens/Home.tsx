@@ -7,6 +7,7 @@ import { IconMore, IconPlus, IconSettings } from '../components/Icons';
 import { PainStrip } from '../components/PainStrip';
 import { SyncAlert } from '../components/SyncAlert';
 import { TodayCard } from '../components/TodayCard';
+import { useStartWorkout } from '../components/useStartWorkout';
 import { ConfirmSheet, Sheet } from '../components/Sheet';
 import { getExercise, ROUTINES } from '../data/library';
 import { doneSetCount, fmtDate, relDay } from '../lib/format';
@@ -17,7 +18,7 @@ import { newRoutineId } from '../lib/routineEdit';
 import { suggest, type Suggestion } from '../lib/suggest';
 import { emptyWorkout, workoutFromRoutine, workoutProgress } from '../lib/workout';
 import { useStore } from '../state/store';
-import type { Routine, Workout } from '../types';
+import type { Routine } from '../types';
 
 function routineSummary(r: Routine): string {
   return r.blocks
@@ -38,12 +39,7 @@ export function Home() {
   const recent = finishedNewestFirst(state.history).slice(0, 3);
   const week = loadSince(state.history, 7, getExercise);
 
-  const [pending, setPending] = useState<Workout | null>(null);
-  const begin = (w: Workout) => {
-    dispatch({ type: 'start', workout: w });
-    nav('/workout');
-  };
-  const start = (w: Workout) => (state.active ? setPending(w) : begin(w));
+  const { start, confirm } = useStartWorkout();
 
   const active = state.active;
   const prog = active ? workoutProgress(active) : null;
@@ -247,19 +243,7 @@ export function Home() {
           onClose={() => setDeleting(null)}
         />
       )}
-      {pending && (
-        <ConfirmSheet
-          title="Start a new workout?"
-          body={`${state.active?.name ?? 'Your workout'} is still in progress. Starting ${pending.name} discards it.`}
-          confirmLabel={`Discard and start ${pending.name}`}
-          danger
-          onConfirm={() => {
-            setPending(null);
-            begin(pending);
-          }}
-          onClose={() => setPending(null)}
-        />
-      )}
+      {confirm}
     </div>
   );
 }

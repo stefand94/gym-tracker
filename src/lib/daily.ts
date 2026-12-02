@@ -1,13 +1,15 @@
 /**
- * Today's workout, built in code from Stefan's own history: the muscles that are behind this week and rested,
- * a loose push/pull lean away from the last session, the exercises he does (one or two new ones),
- * the supersets he likes, sized to the minutes he has. The rehab dose goes at the end.
+ * A workout built in code from Stefan's own history: a main lift or two he already does, then smaller work from his
+ * regulars for the muscles that are behind this week and rested, a loose push/pull lean away from the last session,
+ * at most one new exercise, supersets whose kit goes together, sized to the minutes he has. What he does and what he
+ * turns down comes from `learn.ts`. The rehab dose goes at the end.
  */
 
 import { MUSCLE_IDS, MUSCLE_LABELS, WEEK_TARGETS, type MuscleId } from '../data/muscles';
-import type { Exercise, Lookup, Routine, RoutineBlock, RoutineItem, Workout } from '../types';
+import type { Exercise, Lookup, PlanPref, Routine, RoutineBlock, RoutineItem, Workout } from '../types';
 import { heldBack, LEFT_OUT } from './aiContext';
 import { exerciseGroup, type Group } from './groups';
+import { isNever, isRegular, kitFits, learn, liking, pairLiking, type Learned } from './learn';
 import { loadSince, PRIMARY_CREDIT, SECONDARY_CREDIT } from './muscleLoad';
 import { finishedNewestFirst, lastStation, stationKey } from './prefill';
 import { orderBlocks, tires } from './order';
@@ -55,10 +57,16 @@ export function defaultMinutes(now = new Date()): number {
   return d === 0 || d === 6 ? 60 : 45;
 }
 
+/** What extra time goes to: more exercises, or more sets of fewer. */
+export type Volume = 'exercises' | 'sets';
+
 export interface DailyOptions {
   minutes: number;
   focus?: Area;
   avoid?: Avoid[];
+  /** Muscles picked on the Target tab: at least two thirds of the exercises train them, tired or not. */
+  targets?: MuscleId[];
+  volume?: Volume;
 }
 
 export interface DailyInput {
@@ -68,6 +76,8 @@ export interface DailyInput {
   exercises: Exercise[];
   lookup: Lookup;
   rehab: RehabState | null;
+  /** His corrections to what the planner learned. */
+  planPrefs?: Record<string, PlanPref>;
   now?: Date;
 }
 
@@ -77,7 +87,7 @@ export interface DailyPlan {
   reason: string;
   /** Estimated minutes, rehab dose included. */
   minutes: number;
-  /** Exercises he hasn't logged before (at most two, one when time is short). */
+  /** Exercises he hasn't logged before. */
   newIds: string[];
 }
 
@@ -166,53 +176,24 @@ export function learnPace(history: Workout[], lookup: Lookup): number {
 
 // ---- What he does ----
 
-export interface Habits {
-  /** Sessions each exercise was done in. */
-  times: Map<string, number>;
-  /** How often two exercises were supersetted (logged or set up in a routine), keyed "a|b". */
-  pairs: Map<string, number>;
-}
-
-const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-
-export function habits(history: Workout[], routines: Routine[]): Habits {
+/** Sessions each exercise was done in (once a session, even when it was in two blocks). */
+export function timesDone(history: Workout[]): Map<string, number> {
   const times = new Map<string, number>();
-  const pairs = new Map<string, number>();
-  const addPairs = (ids: string[], weight: number) => {
-    for (let a = 0; a < ids.length; a++)
-      for (let b = a + 1; b < ids.length; b++) pairs.set(pairKey(ids[a], ids[b]), (pairs.get(pairKey(ids[a], ids[b])) ?? 0) + weight);
-  };
   for (const w of finishedNewestFirst(history)) {
-    const all = new Set<string>();
-    for (const b of w.blocks) {
-      const done = b.items.filter((i) => i.status !== 'skipped' && i.sets.some((s) => s.done)).map((i) => i.exerciseId);
-      for (const id of done) all.add(id);
-      if (b.superset && !b.rehabDose) addPairs(done, 1);
-    }
-    // once a session, even when it was in two blocks
-    for (const id of all) times.set(id, (times.get(id) ?? 0) + 1);
+    const done = w.blocks.flatMap((b) => b.items.filter((i) => i.status !== 'skipped' && i.sets.some((s) => s.done)));
+    for (const id of new Set(done.map((i) => i.exerciseId))) times.set(id, (times.get(id) ?? 0) + 1);
   }
-  for (const r of routines)
-    for (const b of r.blocks)
-      if (b.superset && !b.rehabDose)
-        addPairs(
-          b.items.map((i) => i.exerciseId),
-          0.5,
-        );
-  return { times, pairs };
+  return times;
 }
 
 /** Sessions each exercise was done in over the last two weeks. */
 export const recentTimes = (history: Workout[], now = new Date()) =>
-  habits(
-    history.filter((w) => now.getTime() - new Date(w.startedAt).getTime() < REPEAT_DAYS * 86400000),
-    [],
-  ).times;
+  timesDone(history.filter((w) => now.getTime() - new Date(w.startedAt).getTime() < REPEAT_DAYS * 86400000));
 
 // ---- Picking ----
 
 /** Muscles that get worked by nearly everything: they don't steer the pick. */
-const IGNORE: MuscleId[] = ['neck', 'forearms'];
+export const IGNORE: MuscleId[] = ['neck', 'forearms'];
 const FATIGUE_FULL = 6;
 /** Sets in the last 48 h count fully against a muscle: a tired muscle waits, however far behind its week is. */
 const FATIGUE_WEIGHT = 1;
@@ -223,17 +204,28 @@ const FOCUS_BONUS = 0.5;
 /** Past its week's sets a muscle still counts against an exercise, at half the rate (a bit over beats a lot over). */
 const OVER_RATE = 0.5;
 const OVER_FLOOR = -1;
-/** An exercise done in the last session, or often in the last two weeks, gives way to another for the same muscles. */
-const REPEAT_LAST = 0.35;
-const REPEAT_EACH = 0.15;
-const REPEAT_MAX = 0.45;
+/** An exercise from the last session, or done more than `OFTEN` times in two weeks, gives way when it's close. */
+const REPEAT_LAST = 0.25;
+const OFTEN = 3;
+const REPEAT_EACH = 0.1;
+const REPEAT_MAX = 0.2;
 /** Cable stations are often taken: free weights win when it's close. */
 const CABLE_COST = 0.15;
 export const REPEAT_DAYS = 14;
 /** Core exercises in a workout, unless core is the focus. */
 export const maxCore = (minutes: number) => (minutes <= 45 ? 1 : 2);
-/** Exercises he hasn't logged before. */
-const maxNew = (minutes: number) => (minutes < 45 ? 1 : 2);
+/** Exercises he hasn't logged before: one, none when time is short. With next to nothing logged, anything goes. */
+const maxNew = (minutes: number, known: number) => (known < KNOWN_ENOUGH ? 99 : minutes < 45 ? 0 : 1);
+const KNOWN_ENOUGH = 6;
+const NEW_COST = 0.1;
+/** Sets in the last 48 h from which a muscle rests: the main lifts leave it out and the Target tab warns. */
+export const TIRED_SETS = 4;
+/** Supersets save time, so one that goes with what's chosen wins when it's close. */
+const PAIR_BONUS = 0.15;
+/** A muscle picked on the Target tab. */
+const TARGET_BONUS = 0.8;
+/** A main lift is fine a bit over its week's sets; below this it isn't today's. */
+const MAIN_FLOOR = -0.5;
 
 function areaOf(m: MuscleId): Area | null {
   for (const a of AREAS) if (AREA_MUSCLES[a].includes(m)) return a;
@@ -274,11 +266,28 @@ export function allowed(ex: Exercise, opts: DailyOptions, rehab: RehabState | nu
   return true;
 }
 
-const setsFor = (ex: Exercise) => Math.min(4, Math.max(2, ex.defaults.sets || 3));
+const setsFor = (ex: Exercise, volume?: Volume) => {
+  const sets = Math.min(4, Math.max(2, ex.defaults.sets || 3));
+  return volume === 'sets' ? sets + 1 : volume === 'exercises' ? Math.min(3, sets) : sets;
+};
 
-/** The order picked in: heavy barbell lifts first, core last (`orderBlocks` then fixes what would tire what). */
+/** The big lifts a workout is built around: presses, rows and pulldowns (and the heavy barbell lifts). */
+export function isMainLift(e: Exercise): boolean {
+  if (e.warmup) return true;
+  const big = e.primary.some((m) => m === 'chest' || m === 'lats' || m === 'upperBack' || m === 'frontDelts');
+  const arms = e.secondary.includes('triceps') || e.secondary.includes('biceps');
+  if (e.type === 'timed' || !big || !arms || e.primary.includes('triceps')) return false;
+  // push-ups are light; pull-ups aren't. A pullover isn't a press or a pull.
+  if (/bodyweight/i.test(e.equipment) && !e.primary.includes('lats')) return false;
+  return !(e.primary.includes('lats') && e.primary.includes('chest'));
+}
+
+/** Walked with, so not part of a superset unless he does that. */
+const isCarry = (e: Exercise) => /-carry$/.test(e.id);
+
+/** The order picked in: heavy barbell lifts and other main lifts first, carries late, core last (`orderBlocks` then fixes what would tire what). */
 function ordered(list: Exercise[]): Exercise[] {
-  const rank = (e: Exercise) => (e.warmup ? 0 : exerciseGroup(e) === 'core' ? 2 : 1);
+  const rank = (e: Exercise) => (e.warmup ? 0 : exerciseGroup(e) === 'core' ? 3 : isCarry(e) ? 2 : isMainLift(e) ? 1 : 1.5);
   return list
     .map((e, n) => ({ e, n }))
     .sort((a, b) => rank(a.e) - rank(b.e) || a.n - b.n)
@@ -288,25 +297,32 @@ function ordered(list: Exercise[]): Exercise[] {
 const equipClass = (ex: Exercise) =>
   /cable/i.test(ex.equipment) ? 'cable' : /dumbbell/i.test(ex.equipment) ? 'dumbbells' : ex.equipment.toLowerCase();
 
+/** Whether two exercises can be supersetted: kit that can be used together, or a pair he really does. */
+export function canPair(a: Exercise, b: Exercise, learned: Learned, history: Workout[]): boolean {
+  const likes = pairLiking(learned, a.id, b.id);
+  return likes !== null && (likes >= 1 || kitFits(a, b, (id) => lastStation(id, history)));
+}
+
 /**
- * Blocks for the chosen exercises, in their order: the best-matched pairs go first, scored on how often he has
- * supersetted them, the same station, the same kit and push with pull. Two exercises for the same main muscle
- * never pair; core pairs only with core; heavy barbell lifts stay on their own unless time is very short. With
- * more time, only pairs he already does (or that share a station) are made.
+ * Blocks for the chosen exercises, in their order: the best-matched pairs go first, scored on how often he supersets
+ * them, the same station, the same kit and push with pull. Never two for the same main muscle, kit that can't be used
+ * together (`canPair`), or core with anything but core; heavy barbell lifts stay on their own unless time is very
+ * short. With more time, only pairs he already does (or that share a station) are made.
  */
-export function layoutBlocks(list: Exercise[], minutes: number, h: Habits, history: Workout[]): RoutineBlock[] {
+export function layoutBlocks(list: Exercise[], minutes: number, learned: Learned, history: Workout[], volume?: Volume): RoutineBlock[] {
   const station = new Map(list.map((e) => [e.id, lastStation(e.id, history)]));
   const score = (a: Exercise, b: Exercise): number => {
-    if (a.primary.some((m) => b.primary.includes(m))) return -1;
+    if (a.primary.some((m) => b.primary.includes(m)) || !canPair(a, b, learned, history)) return -1;
     // curls with rows, triceps with presses: the small one would tire the big one
     if (tires(a, b) || tires(b, a)) return -1;
     if ((a.warmup || b.warmup) && minutes > 30) return -1;
+    if ((isCarry(a) || isCarry(b)) && !pairLiking(learned, a.id, b.id)) return -1;
     const ga = exerciseGroup(a);
     const gb = exerciseGroup(b);
     if ((ga === 'core') !== (gb === 'core')) return -1;
     const sa = station.get(a.id);
     const sb = station.get(b.id);
-    let s = (h.pairs.get(pairKey(a.id, b.id)) ?? 0) * 3;
+    let s = (pairLiking(learned, a.id, b.id) ?? 0) * 3;
     if (sa && sb && stationKey(sa) === stationKey(sb)) s += 2;
     if (equipClass(a) === equipClass(b)) s += 1;
     if (ga !== gb) s += 0.5;
@@ -326,7 +342,7 @@ export function layoutBlocks(list: Exercise[], minutes: number, h: Habits, histo
     partner.set(a, b);
     partner.set(b, a);
   }
-  const item = (e: Exercise): RoutineItem => ({ exerciseId: e.id, sets: setsFor(e) });
+  const item = (e: Exercise): RoutineItem => ({ exerciseId: e.id, sets: setsFor(e, volume) });
   const blocks: RoutineBlock[] = [];
   const placed = new Set<number>();
   list.forEach((e, n) => {
@@ -342,16 +358,28 @@ export function layoutBlocks(list: Exercise[], minutes: number, h: Habits, histo
 
 const joinNames = (names: string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
-/** Builds today's workout. Same inputs, same workout. */
-export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
-  const { history, routines, exercises, lookup, rehab, now = new Date() } = input;
-  const minutes = opts.minutes;
-  const pace = learnPace(history, lookup);
-  const h = habits(history, routines);
+/** The rehab dose block as it is in the routine, and as it will be filled in when the workout starts. */
+export function doseFor({ rehab, routines, lookup, now = new Date() }: DailyInput): {
+  block: RoutineBlock | null;
+  filled: RoutineBlock | null;
+} {
+  const block = rehab ? (findDoseBlock(routines, rehab.area) ?? null) : null;
+  return { block, filled: block && { ...block, items: doseItems(block, rehab, routines, lookup, now) } };
+}
 
-  // the rehab dose, as it will be filled in when the workout starts
-  const doseBlock = rehab ? findDoseBlock(routines, rehab.area) : null;
-  const dose: RoutineBlock | null = doseBlock ? { ...doseBlock, items: doseItems(doseBlock, rehab, routines, lookup, now) } : null;
+/**
+ * Builds a workout. Same inputs, same workout. With `keep` (blocks of a plan already made, no rehab dose) those stay as
+ * they are and it only adds to them, up to the minutes.
+ */
+export function buildDaily(input: DailyInput, opts: DailyOptions, keep: RoutineBlock[] = []): DailyPlan {
+  const { history, routines, exercises, lookup, rehab, planPrefs, now = new Date() } = input;
+  const { minutes, volume } = opts;
+  const pace = learnPace(history, lookup);
+  const times = timesDone(history);
+  const learned = learn(history, routines, planPrefs, now);
+  const targets = new Set(opts.targets ?? []);
+
+  const { block: doseBlock, filled: dose } = doseFor(input);
   const doseIds = new Set(dose?.items.map((i) => i.exerciseId));
   const doseMinutes = dose ? blockMinutes(dose, lookup) * pace : 0;
 
@@ -370,6 +398,11 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
     const need = left >= 0 ? left : Math.max(OVER_FLOOR, left * OVER_RATE);
     const fatigue = Math.min(1, recent[m] / FATIGUE_FULL);
     const area = areaOf(m);
+    // his pick on the Target tab stands, tired or over its target
+    if (targets.has(m)) {
+      want[m] = Math.max(0, need) + TARGET_BONUS;
+      continue;
+    }
     let w = need - FATIGUE_WEIGHT * fatigue + (SHOULDER_BONUS[m] ?? 0);
     if (lean && area !== 'core' && area !== 'legs') {
       const g = m === 'rearDelts' || m === 'lats' || m === 'upperBack' || m === 'traps' || m === 'biceps' ? 'pull' : 'push';
@@ -380,62 +413,107 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
   }
   const start = { ...want };
 
-  const pool = exercises.filter((e) => allowed(e, opts, rehab, doseIds));
+  const pool = exercises.filter((e) => allowed(e, opts, rehab, doseIds) && !isNever(learned, e.id));
   // secondary muscles count for less here than in the load, so big lifts don't crowd out the rest
   const value = (e: Exercise) => e.primary.reduce((s, m) => s + want[m], 0) + e.secondary.reduce((s, m) => s + want[m] * 0.35, 0);
-  // variety: what he did last time, or more than once in two weeks, steps aside for another exercise for the same muscles
+  // variety comes from rotating his own exercises: last session's, and the ones done most lately, step aside when it's close
   const lastIds = new Set(
     last ? last.blocks.flatMap((b) => b.items.filter((i) => i.sets.some((x) => x.done)).map((i) => i.exerciseId)) : [],
   );
   const lately = recentTimes(history, now);
   const repeat = (e: Exercise) =>
-    (lastIds.has(e.id) ? REPEAT_LAST : 0) + Math.min(REPEAT_MAX, REPEAT_EACH * Math.max(0, (lately.get(e.id) ?? 0) - 1));
-  const inFocus = (e: Exercise) => !!opts.focus && e.primary.some((m) => AREA_MUSCLES[opts.focus!].includes(m));
-  const familiar = (e: Exercise) => {
-    const n = h.times.get(e.id) ?? 0;
-    return n ? 1 + 0.05 * Math.min(n, 3) : 0.9;
-  };
+    (lastIds.has(e.id) ? REPEAT_LAST : 0) +
+    (isMainLift(e) ? 0 : Math.min(REPEAT_MAX, REPEAT_EACH * Math.max(0, (lately.get(e.id) ?? 0) - OFTEN)));
+  const picking = !!opts.focus || targets.size > 0;
+  const inFocus = (e: Exercise) =>
+    targets.size ? e.primary.some((m) => targets.has(m)) : !!opts.focus && e.primary.some((m) => AREA_MUSCLES[opts.focus!].includes(m));
+  // a focus gets at least half the exercises, picked muscles two thirds
+  const share = targets.size ? 2 / 3 : 1 / 2;
   const canBeNew = (e: Exercise) => e.equipment !== 'Machine' || MACHINES_OK.includes(e.id);
 
-  const chosen: Exercise[] = [];
-  const newIds: string[] = [];
+  const kept = keep.flatMap((b) => b.items.map((i) => lookup(i.exerciseId))).filter((e): e is Exercise => !!e);
+  const chosen: Exercise[] = [...kept];
+  const newIds: string[] = kept.filter((e) => !times.has(e.id)).map((e) => e.id);
+  const did = (e: Exercise, sets: number) => {
+    for (const m of e.primary) if (WEEK_TARGETS[m]) want[m] -= (sets * PRIMARY_CREDIT) / WEEK_TARGETS[m];
+    for (const m of e.secondary) if (WEEK_TARGETS[m]) want[m] -= (sets * SECONDARY_CREDIT) / WEEK_TARGETS[m];
+  };
+  for (const b of keep) for (const i of b.items) if (lookup(i.exerciseId)) did(lookup(i.exerciseId)!, i.sets ?? 3);
+  /** Kept blocks first (their core last), what's added in between. */
+  const layout = (list: Exercise[]) => {
+    const added = layoutBlocks(ordered(list.filter((e) => !kept.includes(e))), minutes, learned, history, volume);
+    const core = (b: RoutineBlock) => b.items.every((i) => exerciseGroup(lookup(i.exerciseId)!) === 'core');
+    const main = [...keep.filter((b) => !core(b)), ...added.filter((b) => !core(b))];
+    return orderBlocks([...main, ...keep.filter(core), ...added.filter(core)], lookup).blocks;
+  };
   const isCore = (e: Exercise) => exerciseGroup(e) === 'core';
   const budget = minutes - doseMinutes;
+  const coreFocus = opts.focus === 'core' || targets.has('abs') || targets.has('obliques');
+  // one main lift, two from 45 min: one he does, for muscles that are rested and not already well over their week
+  const mains = minutes < 45 ? 1 : 2;
+  const maxSame = targets.size ? (targets.size < 3 ? 3 : 2) : 1;
+  const mainOk = (e: Exercise) =>
+    isMainLift(e) &&
+    times.has(e.id) &&
+    liking(learned, e.id) >= 0 &&
+    (!picking || inFocus(e)) &&
+    !chosen.some((c) => isMainLift(c) && c.primary.some((m) => e.primary.includes(m))) &&
+    e.primary.every((m) => targets.has(m) || (recent[m] < TIRED_SETS && start[m] > MAIN_FLOOR));
+  /** Goes in a superset with something chosen that has no partner yet. */
+  const pairs = (e: Exercise, single: Exercise[]) => single.some((c) => layoutBlocks([c, e], minutes, learned, history).length === 1);
+  // one exercise per movement: not two that work exactly the same main muscles (picked muscles may get more)
+  const same = (c: Exercise, e: Exercise) => c.primary.length === e.primary.length && c.primary.every((m) => e.primary.includes(m));
   for (;;) {
     let best: Exercise | null = null;
     let bestScore = -Infinity;
-    // a focus gets at least half the exercises, starting with the first
-    const focusTurn =
-      !!opts.focus && chosen.filter(inFocus).length * 2 <= chosen.length && pool.some((e) => inFocus(e) && !chosen.includes(e));
-    for (const e of pool) {
-      if (chosen.includes(e) || (focusTurn && !inFocus(e))) continue;
-      const isNew = !h.times.has(e.id);
-      if (isNew && (newIds.length >= maxNew(minutes) || !canBeNew(e))) continue;
-      if (isCore(e) && opts.focus !== 'core' && chosen.filter(isCore).length >= maxCore(minutes)) continue;
-      // one exercise per movement: not two that work exactly the same main muscles
-      const same = (c: Exercise) => c.primary.length === e.primary.length && c.primary.every((m) => e.primary.includes(m));
-      if (chosen.some(same)) continue;
-      const v = value(e);
-      // a better-known exercise wins on a good value; on a poor one familiarity mustn't make it worse
-      const s = (v >= 0 ? v * familiar(e) : v / familiar(e)) - repeat(e) - (/cable/i.test(e.equipment) ? CABLE_COST : 0);
+    const coreFull = !coreFocus && chosen.filter(isCore).length >= maxCore(minutes);
+    const newFull = newIds.length >= maxNew(minutes, times.size);
+    const missing = [...targets].filter((m) => !chosen.some((c) => c.primary.includes(m)));
+    // a picked muscle none of his exercises train may have a new one, whatever the limit
+    const unknown = missing.filter((m) => !pool.some((e) => times.has(e.id) && e.primary.includes(m)));
+    let options = pool.filter(
+      (e) =>
+        !chosen.includes(e) &&
+        chosen.filter((c) => same(c, e)).length < maxSame &&
+        (times.has(e.id) || (canBeNew(e) && (!newFull || e.primary.some((m) => unknown.includes(m))))) &&
+        !(coreFull && isCore(e)),
+    );
+    // each turn narrows the choice when something fits it: the focus first, then the main lifts
+    if (picking && chosen.filter(inFocus).length < (chosen.length + 1) * share && options.some(inFocus)) options = options.filter(inFocus);
+    // every picked muscle gets an exercise before one gets a second
+    const fills = (e: Exercise) => e.primary.some((m) => missing.includes(m));
+    if (options.some(fills)) options = options.filter(fills);
+    const mainTurn = chosen.filter(isMainLift).length < mains && options.some(mainOk);
+    if (mainTurn) options = options.filter(mainOk);
+    const single = layout(chosen)
+      .filter((b) => b.items.length === 1)
+      .map((b) => lookup(b.items[0].exerciseId)!)
+      .filter((c) => !kept.includes(c));
+    for (const e of options) {
+      const s =
+        value(e) +
+        liking(learned, e.id) +
+        (pairs(e, single) ? PAIR_BONUS : 0) +
+        // his bench beats a press he did once
+        (mainTurn && isRegular(learned, e.id) ? 0.3 : 0) -
+        repeat(e) -
+        (times.has(e.id) ? 0 : NEW_COST) -
+        (/cable/i.test(e.equipment) ? CABLE_COST : 0);
       if (s > bestScore) {
         best = e;
         bestScore = s;
       }
     }
     if (!best) break;
-    const trial = ordered([...chosen, best]);
-    const fits = planMinutes(orderBlocks(layoutBlocks(trial, minutes, h, history), lookup).blocks, lookup) * pace <= budget + 3;
+    const fits = planMinutes(layout([...chosen, best]), lookup) * pace <= budget + 3;
     if (!fits && chosen.length >= 2) break;
     chosen.push(best);
-    if (!h.times.has(best.id)) newIds.push(best.id);
-    const sets = setsFor(best);
-    for (const m of best.primary) if (WEEK_TARGETS[m]) want[m] -= (sets * PRIMARY_CREDIT) / WEEK_TARGETS[m];
-    for (const m of best.secondary) if (WEEK_TARGETS[m]) want[m] -= (sets * SECONDARY_CREDIT) / WEEK_TARGETS[m];
+    if (!times.has(best.id)) newIds.push(best.id);
+    did(best, setsFor(best, volume));
     if (!fits) break;
   }
 
-  const blocks = orderBlocks(layoutBlocks(ordered(chosen), minutes, h, history), lookup).blocks;
+  const blocks = layout(chosen);
   const all = dose ? [...blocks, doseBlock!] : blocks;
 
   // name: the areas it does most for
@@ -459,14 +537,16 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
   const behind = (opts.focus === 'core' || !notCore.length ? lagging : notCore).sort((a, b) => start[b] - start[a]).slice(0, 2);
   const anyThisWeek = MUSCLE_IDS.some((m) => week[m] > 0);
   const parts: string[] = [];
-  if (opts.focus) parts.push(`${AVOID_LABELS[opts.focus]} focus`);
+  if (targets.size) parts.push(`For ${joinNames([...targets].map((m) => MUSCLE_LABELS[m].toLowerCase()))}`);
+  else if (opts.focus) parts.push(`${AVOID_LABELS[opts.focus]} focus`);
   if (!anyThisWeek) parts.push('Nothing logged this week yet');
+  else if (targets.size) parts.push(`${chosen.filter(inFocus).length} of ${chosen.length} exercises train them`);
   else if (behind.length)
     parts.push(
       `${joinNames(behind.map((m, i) => (i ? MUSCLE_LABELS[m].toLowerCase() : MUSCLE_LABELS[m])))} ${behind.length > 1 || MUSCLE_LABELS[behind[0]].endsWith('s') ? 'are' : 'is'} behind this week`,
     );
   else parts.push('Every muscle has had its sets this week: the most rested first');
-  if (lean && last) parts.push(`leaning ${lean} after ${last.name}`);
+  if (lean && last && !targets.size) parts.push(`leaning ${lean} after ${last.name}`);
   const reason = parts.join(' · ');
 
   return {

@@ -1,0 +1,134 @@
+/* Target tab: the week per muscle, and a workout for the ones picked */
+
+.target-intro {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.target-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.target-row + .target-row {
+  border-top: 0.5px solid var(--hairline);
+}
+
+.target-row.on {
+  background: var(--accent-soft);
+}
+
+.target-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-dim);
+}
+
+.target-mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+.target-row.on .target-mark {
+  background: var(--accent-fill);
+  color: #fff;
+}
+
+.target-name {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.target-status,
+.target-sets {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.target-status.behind {
+  font-weight: 700;
+  color: var(--heat-text);
+}
+
+.target-sets {
+  width: 78px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.target-bar {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+
+.target-row.on .target-bar {
+  background: var(--surface);
+}
+
+.target-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--done);
+}
+
+.target-bar > .behind {
+  background: var(--heat);
+}
+
+.target-bar > .over {
+  background: var(--text-dim);
+}
+
+/* the weekly target */
+.target-bar::after {
+  content: '';
+  position: absolute;
+  left: 66.67%;
+  top: -3px;
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--text);
+}
+
+.target-note {
+  margin: 10px 4px 0;
+  line-height: 1.4;
+}
+
+.target-how {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.target-how .daily-time {
+  margin-top: 0;
+}
+
+.target-how .seg-btn {
+  font-size: 15px;
+}
+
+.target-tired {
+  color: var(--heat-text);
+}

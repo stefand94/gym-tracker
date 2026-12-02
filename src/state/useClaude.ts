@@ -40,6 +40,7 @@ export function useClaude() {
             routines: state.routines,
             rehab: rehabState(state.history, state.routines),
             lookup: getExercise,
+            planPrefs: state.planPrefs,
           })
         : undefined;
       const mock = devMock();
@@ -66,7 +67,7 @@ export function useClaude() {
         throw err;
       }
     },
-    [key, askModel, planModel, notesModel, stable, state.history, state.routines, dispatch],
+    [key, askModel, planModel, notesModel, stable, state.history, state.routines, state.planPrefs, dispatch],
   );
 
   return { ask, ready: !!key.trim() || !!devMock() };

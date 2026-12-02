@@ -1,6 +1,7 @@
 import { MUSCLE_IDS, MUSCLE_LABELS, WEEK_TARGETS, type MuscleId } from '../data/muscles';
-import type { Exercise, Lookup, Routine, RoutineBlock, Workout } from '../types';
+import type { Exercise, Lookup, PlanPref, Routine, RoutineBlock, Workout } from '../types';
 import { exerciseGroup } from './groups';
+import { learn, learnedText } from './learn';
 import { loadSince } from './muscleLoad';
 import { finishedNewestFirst } from './prefill';
 import { STREAK, type RehabState } from './rehab';
@@ -17,7 +18,8 @@ export const RULES = [
   'Equipment he likes: barbells, dumbbells, cable stations (leverage differs between stations, so keep the station tag), and the functional area: kettlebells from 8 kg up (none lighter), a sled, plyo boxes and medicine balls (wall balls, rotational throws). Only program the functional area when he asks for it.',
   'Prefers free weights: cable stations are often taken, so at most one or two cable exercises in a workout, and free weights when they train the same muscle. Cables over machines. The only machines worth programming: leg press (tolerated), leg curl and leg extension (wanted).',
   'Order within a workout: compound lifts before isolation work for the muscles they use: no triceps before bench or pressing, no curls before rows or pulldowns, no flyes before a press, no lateral raises before overhead pressing (the app reorders plans that break this).',
-  'Wants more variety: he feels he trains the same things over and over. Rotate exercises for a muscle from session to session, bring back ones he has not done for a while, and add one or two new ones each time. Keep his main lifts (bench, rows, pulldowns, overhead press) so he can progress on them, but not every session.',
+  'Build workouts around what he already does (LEARNED): a main lift or two first (bench, rows, pulldowns, overhead press), then smaller exercises from his regulars. Variety comes from rotating his own exercises and bringing back ones he has not done for a while; at most one new exercise in a workout.',
+  'Supersets must use kit he can use at the same time: dumbbells, barbells, EZ bar and bodyweight with each other, cables only at the same station or with bodyweight. Never a cable with dumbbells or a bar (the app splits those).',
   'Put the muscles furthest below their weekly target first (when rested): at least half the workout, with enough sets to catch up, not one token exercise.',
   'Never program the Pallof press (he dislikes it) or slider hamstring curls (no sliders at his gym).',
 ];
@@ -156,11 +158,13 @@ export interface ContextInput {
   routines: Routine[];
   rehab: RehabState | null;
   lookup: Lookup;
+  /** His corrections to what the planner learned. */
+  planPrefs?: Record<string, PlanPref>;
   now?: Date;
 }
 
 /** The part of the system prompt built from today's data. */
-export function todayContext({ history, routines, rehab, lookup, now = new Date() }: ContextInput): string {
+export function todayContext({ history, routines, rehab, lookup, planPrefs, now = new Date() }: ContextInput): string {
   const weekday = now.toLocaleDateString('en-GB', { weekday: 'long' });
   return [
     `TODAY: ${weekday} ${day(now.toISOString())}`,
@@ -173,6 +177,9 @@ export function todayContext({ history, routines, rehab, lookup, now = new Date(
     '',
     'STUCK (no progress lately; the workout card offers a lighter reset, other sets × reps, or a swap)',
     stuckText(history, routines, lookup, now),
+    '',
+    'LEARNED (from what he does and changes; his own corrections included)',
+    learnedText(learn(history, routines, planPrefs, now), lookup),
     '',
     'ROUTINES (id "name", blocks in order)',
     routinesText(routines, lookup),

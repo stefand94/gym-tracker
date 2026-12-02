@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { BodyMap } from '../components/BodyMap';
 import { ExerciseEditor } from '../components/ExerciseEditor';
+import { LearnedSettings } from '../components/LearnedSettings';
 import { ConfirmSheet } from '../components/Sheet';
 import { MUSCLE_LABELS } from '../data/muscles';
 import { exerciseMap } from '../lib/muscleLoad';
@@ -50,6 +51,7 @@ export function Settings({ syncNow }: { syncNow: () => void }) {
             history: state.history,
             routines: state.routines,
             customExercises: state.customExercises,
+            planPrefs: state.planPrefs,
           },
           null,
           2,
@@ -136,6 +138,8 @@ export function Settings({ syncNow }: { syncNow: () => void }) {
           onSaved={() => setEditing(null)}
         />
       )}
+
+      <LearnedSettings />
 
       <ClaudeSettings />
 

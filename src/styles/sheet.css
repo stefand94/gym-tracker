@@ -168,3 +168,26 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+.swap-note {
+  margin: 8px 0 10px;
+}
+
+/* Settings: what the app has learned */
+.card .menu-section.learned-head {
+  padding: 16px 4px 2px;
+}
+
+.link-btn.learned-all {
+  display: block;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px;
+}
+
+.menu-item.learned-row {
+  min-height: 46px;
+  padding: 4px;
+  font-size: 15px;
+  line-height: 1.3;
+}

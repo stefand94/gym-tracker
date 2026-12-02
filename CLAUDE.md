@@ -83,22 +83,40 @@ The app drafts it in code at once with `buildDaily` (`src/lib/daily.ts`), then t
 the day (`planPrompt` in `src/lib/dailyAi.ts`) and replaces the draft; the draft stays if there's no key or the call
 fails ("Ask Sonnet to plan", "Plan again"). The draft picks the exercises he does most for the muscles furthest below
 their weekly target (`WEEK_TARGETS` in `src/data/muscles.ts`, e.g. 18 sets for chest, lats and side delts, 16 for arms;
-past the target a muscle still ranks, a bit over beats a lot over) and rested over 48 h; exercises from his last
-session, or done more than once in two weeks, step aside for another for the same muscles. It leans away from push or pull after a
-session heavy in one, adds at most two new exercises (tagged "New"; one under 45 min) and one core exercise (two over 45 min, no limit with
+past the target a muscle still ranks, a bit over beats a lot over) and rested over 48 h. It starts with a main lift for
+rested muscles (`isMainLift`: bench, row, overhead press, pulldown; a second one from 45 min), then smaller exercises from his
+regulars; exercises from his last session, or done often in two weeks, step aside a little (main lifts don't). It leans away from push or pull after a
+session heavy in one, adds at most one new exercise (tagged "New"; none under 45 min) and one core exercise (two over 45 min, no limit with
 a core focus), prefers free weights to cables when it's close (`CABLE_COST`), never picks `LEFT_OUT` (`aiContext.ts`: exercises he dislikes or has no
 kit for; Claude's plans drop them too unless he asks), reuses the supersets he does, and stops when its time estimate (`blockMinutes` × `learnPace`, his real
 pace from the last sessions' tick times) reaches the minutes he picked (chips 30/45/60/75; 45 on weekdays, 60 at weekends). Focus
 and avoid chips (area or kit) rebuild and replan it; the ✦ box sends a change to the plan model (`tweakPrompt`). The plan
-prompt names what he did 3+ times in two weeks (use something else) and what he hasn't done for two (`varietyText`). Every
-answer goes through `readDaily`: `checkPlan`, the avoid chips and left-out kit (unless he asked for it), the order, and
-blocks off the end until it fits; what it changed shows under the plan. **Order** (`src/lib/order.ts`, also on the
+prompt names what he did 4+ times in two weeks (main lifts aside) and what he hasn't done for two (`varietyText`). Every
+answer goes through `readDaily`: `checkPlan`, the avoid chips and left-out kit (unless he asked for it), supersets whose kit
+doesn't go together, the order, and blocks off the end until it fits; what it changed shows under the plan. **Order** (`src/lib/order.ts`, also on the
 draft): `tires(a, b)` when a smaller exercise's main muscles are all used by a bigger one (pushdown → bench, curl → row,
 fly → press, lateral raise → overhead press); `orderBlocks` moves it after and splits a superset of two such. It leaves
 out functional kit (kettlebells, sled, boxes, med balls, treadmill), intervals and grip-only work, holds leg work back
 during a rehab and ends with the rehab dose (`findDoseBlock`: a live routine's, else an archived one's, else
-`DEFAULT_DOSE`). The choices and Claude's plan are kept on the device for the day (`gym-tracker:today`). The workout it
+`DEFAULT_DOSE`). The choices and the plans are kept on the device for the day (`gym-tracker:today`, `useDaySaved`). The workout it
 starts has no `routineId`.
+**One plan per day** (`src/lib/day.ts`): a plan is made once and `fitAll` works out every length from it (shorter = blocks off
+the end, longer = blocks added), so switching length never calls Claude and switching back gives the same workout. A new
+plan is made only when the focus or avoid chips change, a workout is finished, or he taps "Plan again".
+**Superset kit** (`kitFits` in `src/lib/learn.ts`, used through `canPair`): free weights with free weights, cables with cables at the
+same station, bodyweight with anything, machines with nothing else. `fixSupersets` splits the rest in Claude's plans, unless
+he asked for a superset himself.
+**Swaps** (`PlanList`, `SwapSheet`): tap a planned exercise for three alternatives and a reason (`taken` doesn't count against
+it, `today` counts half, `dislike` also sets "never"). They stay through a length switch.
+**Learning** (`src/lib/learn.ts`): worked out from history each time, never stored. A workout started from a plan carries it as
+`Workout.planned` (`by`, `blocks`, `swaps`), so plan and workout can be compared; older logs only show what he did, so they count as
+things he does, never as things he turned down. Signals halve every 45 days; an exercise is planned less after 3 times turned down, a
+superset no longer made after 2 times taken apart. His own corrections (Settings › What I've learned, "Don't like it") are `state.planPrefs`,
+synced as `gym-tracker-data/exercises/plan-prefs.json` (`{ "<exerciseId>" or "a|b" (sorted): { "plan": "more|less|never|auto", "updatedAt" } }`)
+and win over the logs. Claude sees the lists as LEARNED.
+**Target tab** (`src/screens/Target.tsx`, `src/lib/week.ts`): the last 7 days per muscle (behind, on target, over, tired), he picks muscles and
+`buildDaily` plans for them (`targets`) in code, without Claude. Every picked muscle gets an exercise before one gets a second; a
+muscle none of his exercises train may get a new one. It's separate from Home's plan while he tries it out.
 Saved routines are listed under it, ranked by `src/lib/suggest.ts`; routines with leg work outside the `rehabDose` block
 are held back while a rehab is unfinished. Upper A, Upper B, Functional, Chest+back+biceps quick and Thursday were
 archived on 2026-11-27 for the daily workout. Stefan can also build and edit routines in the app
@@ -156,6 +174,9 @@ Bump `APP_VERSION` in `src/version.ts` by 0.1 for each change set (0.9 → 1.0 �
   computed at runtime (widths, chart colours); everything else goes in a stylesheet.
 - `src/lib/viewport.ts`: tracks the visual viewport (`--vvh`, `--vv-top`, `html.kb-open` while the keyboard is up) so
   sheets fit above the keyboard; `--top` (safe-area inset) is the height of the status strip with the version.
+- `src/state/useDaySaved.ts` (kept on the device until midnight), `usePlanInput.ts` (what the planner needs),
+  `src/components/useStartWorkout.tsx` (start, asking first when a workout is in progress): shared by Home and Target.
+  `LearnedSettings.tsx` is the "What I've learned" list.
 - `src/components/SyncAlert.tsx`: Home's sync warning, shown only when something is wrong.
 - `src/lib/merge.ts`: every merge — versioned lists, keyed maps, and `merge3` for workouts edited on both sides.
 

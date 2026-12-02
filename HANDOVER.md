@@ -8,7 +8,8 @@ _Last updated 2026-12-02._
 
 ## State
 
-- **v1.6 is deployed** (2026-12-02): his exercise dislikes and kit limits in the planning. Check `git log` and `gh run list`.
+- **v1.7 is deployed** (2026-12-02): one plan per day, swaps, learning, the Target tab. See below.
+- **v1.6 was deployed before it** (2026-12-02): his exercise dislikes and kit limits in the planning. Check `git log` and `gh run list`.
 - **v1.5 was deployed before it** (`354a382`, 2026-12-02): higher targets, more variety, rehab doses count, learned pace.
 - **v1.4 is deployed** (`fb480b1`, 2026-12-02): phase 2 and 3 rehab work in the daily workout. See below.
 - **v1.3 was deployed before it** (`488b06f`, 2026-11-28): Sonnet plans the day, weekly targets per muscle, a sound exercise
@@ -21,20 +22,29 @@ _Last updated 2026-12-02._
   trains the same things over and over: v1.5 is the answer to that. **Ask him how v1.5's variety feels.**
 - **Version label:** `APP_VERSION` in `src/version.ts` shows at the top right of every screen and in Settings. Bump it
   by 0.1 for each change set Stefan gets (0.9 → 1.0 → 1.1), so he can tell which one his phone is running.
-- `npm run check` passes: types, ESLint, Prettier and 195 tests. `npm run build` passes too (the warning that the
+- `npm run check` passes: types, ESLint, Prettier and 216 tests. `npm run build` passes too (the warning that the
   main chunk is over 500 kB is expected).
 - Stefan uses the app on his phone as an installed PWA, often while driving this session over Remote Control. Keep
   replies short and plain, and ask one clear question when something is his call.
 
 ## Recently built (newest first)
 
-0. **v1.6: what he won't or can't do** (2026-12-02, from his reply to a workout proposed in chat: no Pallof press, no
+0. **v1.7: one plan per day, swaps, learning, the Target tab** (2026-12-02, from Stefan: switching length changed the
+   workout, too many swaps, weights supersetted with cables; "go ahead with the picker and learning system, card swaps etc").
+   - Cause of the length bug: `TodayCard` kept one Claude plan, so another length overwrote it and switching back asked again.
+   - The rules are in `CLAUDE.md` (one plan per day, superset kit, swaps, learning, Target tab). Front delts' target went
+     from 10 to 16: bench and pressing always put it over.
+   - The plan prompt no longer forces new exercises or bans his regulars.
+   - Checked at 402×874, light and dark, with made-up history and the Claude mock, and the draft on his real data. **Not
+     tried with a real Sonnet call, on his phone, or with a real sync of `plan-prefs.json`.**
+
+1. **v1.6: what he won't or can't do** (2026-12-02, from his reply to a workout proposed in chat: no Pallof press, no
    sliders, cables are hard to get, more for the muscles that are behind).
    - `LEFT_OUT` in `aiContext.ts` (checked by `allowed`), `CABLE_COST` in the draft, and three `RULES` lines.
    - Data repo: new routine `chest-triceps-abs`; `hamstring-rehab-3` no longer has the slider curl (the bundled seed still does).
    - Seen, not changed: weekly load is a rolling 7 days, so a muscle can look on target and fall far behind the next day.
 
-1. **v1.5: more sets, more variety, rehab doses count, real pace** (2026-12-02, his answers to the open items).
+2. **v1.5: more sets, more variety, rehab doses count, real pace** (2026-12-02, his answers to the open items).
    - `WEEK_TARGETS`: arms 16, the rest of the upper body up by 2 (he asked for more load "across the board"; read as
      weekly sets). Legs (held back), lower back, abs and obliques unchanged.
    - Rehab in a normal workout counts ½ of a session, so four good ones pass a phase (`walk`, `DOSE_CREDIT`); Home shows
@@ -47,7 +57,7 @@ _Last updated 2026-12-02._
      real Sonnet call. **Stefan needs to try it on his phone.**
    - Seen, not changed: `farmer-carry` came up in every draft on his real data.
 
-2. **v1.4: phase 2 and 3 rehab in normal workouts** (2026-12-02, from Stefan: include some of phases 2 and 3 in his
+3. **v1.4: phase 2 and 3 rehab in normal workouts** (2026-12-02, from Stefan: include some of phases 2 and 3 in his
    normal workouts; running feels fine). He archived phase 1 in the app on 2026-12-01, so he's on phase 2.
    - `rehabDose` in `rehab.ts` (the rules are in `CLAUDE.md`); `doseItems` is now just its items. `RehabState` gained
      `pain` (latest scored verdict) and `last` (when each exercise came up and was done).
@@ -57,7 +67,7 @@ _Last updated 2026-12-02._
    - Checked at 402×874 with made-up history (the mix, Start, the step back after 5/10). On his real data the next
      dose is single-leg glute bridge + slider hamstring curl. **Stefan needs to try it on his phone.**
 
-3. **v1.3: Sonnet plans the day** (2026-11-28, from Stefan: Haiku's tweaks and the draft repeated the same work and
+4. **v1.3: Sonnet plans the day** (2026-11-28, from Stefan: Haiku's tweaks and the draft repeated the same work and
    missed the muscles he wanted; he wants more AI in the plan, a model he can pick per task, variety alongside his
    favourites, plans that use the week's load and his notes, and common sense like no triceps before chest).
    - Cause of the repeats: one 10-set target for every muscle, clamped at 0, so once most muscles passed it every
@@ -74,7 +84,7 @@ _Last updated 2026-12-02._
      the mock: auto-plan, the notes, change and Undo, Settings rows, Start. On his real data the 45-min draft became
      cable lateral raise (new) + lat pulldown, dumbbell fly + farmer carry, side plank, decline sit-up, dose.
      **Stefan needs to try Sonnet's plans on his phone; the targets are a first guess he can change.**
-4. **v1.2: today's workout, built for the day** (2026-11-27, from Stefan: set the day's workout from training load and
+5. **v1.2: today's workout, built for the day** (2026-11-27, from Stefan: set the day's workout from training load and
    time, reusing what he likes and pairs; his answers: code drafts and Haiku tweaks, time + optional focus + avoid,
    archive the old routines, load-driven with a loose push/pull lean, mostly favourites plus 1 new, record set times,
    leave the functional kit out, ready on open).
@@ -96,7 +106,7 @@ _Last updated 2026-12-02._
      Start, a tick saving `at`. On his real data (45 min) it gave a machine row, farmer carry +
      lateral raise, incline DB press + incline Y raise (new), plank + side plank, dose. **Stefan needs to try it on his
      phone and say whether the picks and the time feel right.**
-5. **v1.1: one Claude button, Home always reachable, the version label shows** (2026-11-22, from Stefan: "too many
+6. **v1.1: one Claude button, Home always reachable, the version label shows** (2026-11-22, from Stefan: "too many
    ways to do the same thing", maybe a floating button or one next to the timer or settings; and no way back Home
    without discarding).
    - `ClaudeButton` (✦, accent) in every screen's top bar opens the Ask chat with that screen's context: Home, Body,
@@ -110,7 +120,7 @@ _Last updated 2026-12-02._
      (`translateZ(0)`): on his phone it was still hidden after v1.0. Not reproducible in desktop WebKit.
    - Checked at 402×874 in WebKit with the dev Claude mock; screenshots `docs/ui-review/v1.0/05`–`10`. **Stefan needs
      to check the label and the new buttons on his phone.**
-6. **v1.0: rows line up, drag keeps the page as it is** (2026-11-22, from Stefan's phone screenshot).
+7. **v1.0: rows line up, drag keeps the page as it is** (2026-11-22, from Stefan's phone screenshot).
    - Every set row is one grid, `minmax(0,1fr) minmax(0,1fr) 56px`: weight | reps | tick. Bodyweight rows (Pull-up
      negative) now show +kg first, then reps, instead of the narrower `.pair` layout. Hold rows use seconds | play | tick.
    - Dragging a block's ⋮⋮ grip no longer folds every block to a row: the page stays put, the block's place shows
@@ -120,7 +130,7 @@ onMove)` lost its lifting state, `flushSync` and scroll anchoring; `LiftRow` and
      `backdrop-filter` element.
    - Checked at 402×874 in WebKit with mouse/pointer drag (synthetic touch didn't start Sortable there); screenshots in
      `docs/ui-review/v1.0/`. **Stefan needs to try the drag on his phone.**
-7. **v0.9: the UI review fixes** (2026-11-22, from `docs/ui-review.md`; Stefan said VoiceOver isn't needed, so
+8. **v0.9: the UI review fixes** (2026-11-22, from `docs/ui-review.md`; Stefan said VoiceOver isn't needed, so
    item 4 and every screen-reader-only point were skipped). Tuned for an iPhone 18 Pro (about 402×874 pt) and checked
    there in WebKit; screenshots in `docs/ui-review/v0.9/`.
    - Version label in a status strip under the notch (`.status-strip`, `--top` = the safe-area inset); the sticky
@@ -151,7 +161,7 @@ onMove)` lost its lifting state, `flushSync` and scroll anchoring; `LiftRow` and
    - Not done on purpose: the rest timer stays top right (Stefan chose not to start rest on tick); the review's
      "Save routine" wording, because the app calls routines "workouts" everywhere.
    - **Stefan needs to try it on his phone**, especially the keyboard behaviour (only simulated in WebKit) and Undo.
-8. **Drag in place, simpler ⋯ menu, superset with anything** (2026-11-21, from Stefan: the Reorder sheet's drag
+9. **Drag in place, simpler ⋯ menu, superset with anything** (2026-11-21, from Stefan: the Reorder sheet's drag
    "works perfectly", but there was no grip on the normal page and too many taps to get there; the menu was "crazy busy";
    then "just do what you did on the separate reorder page" on the main page).
    - Every card and folded row has the sheet's ⋮⋮ grip at its top left: touch it and drag straight away, every block
@@ -167,14 +177,14 @@ onMove)` lost its lifting state, `flushSync` and scroll anchoring; `LiftRow` and
      on the same side of the rehab dose, or "Another exercise…" from the library), Take out of superset, Remove last
      set, warm-ups, Log pain, Skip (supersets only; single cards have a Skip button), Remove. Complete all and Add a
      set went (the card has them). `supersetWithNext`, `canSupersetWithNext` and `splitBlock` were removed.
-9. **Tidy** (2026-11-21, after Stefan asked whether a full refactor was due: no, it was tidied recently; tidy as you
-   go instead). The workout screen's scroll logic is one hook (`useFollowWorkout`); the store is split into types,
-   reducer, sync queue and persistence; the routine editor's block edits moved to `lib/routineBlocks.ts` (with tests)
-   and its item row to `RoutineItemEditor.tsx`; static inline styles in Progress, the workout screen and the routine
-   editor moved to stylesheets. Fixed on the way: finishing the first block re-ran the "arrival" jump, and the
-   Progress exercise card had lost its styling when Home's routine cards changed. History, Body and Home still have
-   some static inline styles.
-10. **SortableJS reorder drag, workout-card usability pass** (2026-11-21).
+10. **Tidy** (2026-11-21, after Stefan asked whether a full refactor was due: no, it was tidied recently; tidy as you
+    go instead). The workout screen's scroll logic is one hook (`useFollowWorkout`); the store is split into types,
+    reducer, sync queue and persistence; the routine editor's block edits moved to `lib/routineBlocks.ts` (with tests)
+    and its item row to `RoutineItemEditor.tsx`; static inline styles in Progress, the workout screen and the routine
+    editor moved to stylesheets. Fixed on the way: finishing the first block re-ran the "arrival" jump, and the
+    Progress exercise card had lost its styling when Home's routine cards changed. History, Body and Home still have
+    some static inline styles.
+11. **SortableJS reorder drag, workout-card usability pass** (2026-11-21).
 
 - On his iPhone the hand-made drag grabbed a row but the sheet wouldn't scroll, so he couldn't steer the drop. He
   picked SortableJS: `ReorderSheet` creates it with `forceFallback` and auto-scroll on the `.sheet`, then undoes
@@ -225,7 +235,12 @@ onMove)` lost its lifting state, `flushSync` and scroll anchoring; `LiftRow` and
 
 ## Open items and ideas
 
-Nothing asked for is open. Ask Stefan before starting anything new.
+- **v1.7 needs Stefan's verdict.** Ask him: do the plans need fewer swaps, are the supersets doable, and should the Target
+  picker move into Today's workout or stay its own tab ("a separate tab for now before going all in on it")?
+- **Learning has little to go on yet.** No workout before v1.7 carries its plan. After about two weeks, compare
+  `Workout.planned` with what he did and check the thresholds in `learn.ts`.
+
+Ask Stefan before starting anything else new.
 
 - **Turned down (2026-12-02), don't pitch again:** the time estimate on the card, trimming a workout that runs over, a
   nudge to Finish, a plate calculator, effort per set (RPE), a calendar view. Saving Ask chats on the device: he wasn't

@@ -1,6 +1,6 @@
 import type { CheckIn } from '../lib/helpers';
 import type { ModelKey, TokenUsage } from '../lib/claude';
-import type { Exercise, Routine, Workout } from '../types';
+import type { Exercise, PlanPref, Routine, Workout } from '../types';
 
 /** The app's state and the actions that change it (see `reducer.ts`). */
 
@@ -12,7 +12,7 @@ export interface SyncSettings {
 }
 
 /** What a queued op writes. Missing on ops queued before routines synced: those are workouts. */
-export type SyncKind = 'workout' | 'routine' | 'customExercises' | 'videos';
+export type SyncKind = 'workout' | 'routine' | 'customExercises' | 'videos' | 'planPrefs';
 
 /** `t` tells a re-queued op apart from the one a running sync already finished. */
 export type QueueOp =
@@ -83,6 +83,8 @@ export interface State {
   remoteShas: Record<string, string>;
   /** Pinned how-to videos by exercise id (synced as exercises/videos.json). */
   videos: Record<string, VideoPin>;
+  /** His corrections to what the planner learned, by exercise id or pair "a|b" (synced as exercises/plan-prefs.json). */
+  planPrefs: Record<string, PlanPref>;
   ai: AiSettings;
 }
 
@@ -90,6 +92,7 @@ export interface RemoteData {
   routines: Routine[];
   customExercises?: Exercise[];
   videos?: Record<string, VideoPin>;
+  planPrefs?: Record<string, PlanPref>;
   shas: Record<string, string>;
 }
 
@@ -124,6 +127,7 @@ export type Action =
   | { type: 'exerciseSave'; exercise: Exercise; now: string }
   | { type: 'remoteMerge'; remote: RemoteData }
   | { type: 'videoPin'; exerciseId: string; url: string; now: string }
+  | { type: 'planPref'; key: string; plan: PlanPref['plan']; now: string }
   | { type: 'aiSettings'; ai: Partial<Pick<AiSettings, 'key' | 'askModel' | 'planModel' | 'notesModel'>> }
   | { type: 'aiUsage'; model: ModelKey; usage: TokenUsage }
   | { type: 'aiUsageReset'; now: string }

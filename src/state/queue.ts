@@ -4,6 +4,7 @@ import type { QueueOp, SyncKind } from './types';
 
 export const CUSTOM_ID = 'custom';
 export const VIDEOS_ID = 'videos';
+export const PLAN_PREFS_ID = 'planPrefs';
 
 export const kindOf = (op: QueueOp): SyncKind => op.kind ?? 'workout';
 export const sameTarget = (a: QueueOp, b: { kind?: SyncKind; id: string }) => kindOf(a) === (b.kind ?? 'workout') && a.id === b.id;

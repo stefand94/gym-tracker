@@ -48,12 +48,12 @@ export const MUSCLE_LABELS: Record<MuscleId, string> = {
 
 /**
  * Weighted sets a week each muscle wants (primary 1, secondary ½). Big movers and the shoulders he wants more of get
- * more; front delts get plenty from pressing; grip, neck and the small hip muscles need little of their own.
+ * more; front delts count the half sets every press gives them; grip, neck and the small hip muscles need little of their own.
  */
 export const WEEK_TARGETS: Record<MuscleId, number> = {
   neck: 0,
   traps: 12,
-  frontDelts: 10,
+  frontDelts: 16,
   sideDelts: 18,
   rearDelts: 16,
   chest: 18,

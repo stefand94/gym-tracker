@@ -4,7 +4,7 @@
  * same way: catalogue ids, rehab, today's avoid chips, a sound order, and the time.
  */
 
-import type { Exercise, Lookup, Routine, RoutineBlock, Workout } from '../types';
+import type { Exercise, Lookup, PlanPref, Routine, RoutineBlock, Workout } from '../types';
 import { routinesText } from './aiContext';
 import { checkPlan, PLAN_SCHEMA, type AiPlan } from './aiValidate';
 import {
@@ -12,15 +12,18 @@ import {
   AREA_MUSCLES,
   AVOID_LABELS,
   DAILY_ID,
-  habits,
+  isMainLift,
   learnPace,
   maxCore,
   planMinutes,
   recentTimes,
   REPEAT_DAYS,
+  timesDone,
   type Area,
   type DailyOptions,
 } from './daily';
+import { fixSupersets } from './day';
+import { isNever, learn } from './learn';
 import { orderBlocks } from './order';
 import { doseItems, type RehabState } from './rehab';
 
@@ -55,7 +58,9 @@ function chipsText(opts: DailyOptions): string {
 const timeGuide = (pace: number) =>
   `a block of 3 sets takes about ${Math.round(7 * pace)} min, a superset of two about ${Math.round(10 * pace)}, a heavy barbell lift with its warm-ups about ${Math.round(11 * pace)}`;
 
-/** What he has done most lately (heavy barbell lifts aside: he progresses on those) and what he hasn't for a while. */
+const OFTEN = 4;
+
+/** What he has done most lately (main lifts aside: he progresses on those) and what he hasn't for a while. */
 export function varietyText(opts: DailyOptions, history: Workout[], lookup: Lookup, rehab: RehabState | null, now = new Date()): string[] {
   const dose = new Set(history.flatMap((w) => w.blocks.filter((b) => b.rehabDose).flatMap((b) => b.items.map((i) => i.exerciseId))));
   const usable = (id: string) => {
@@ -63,11 +68,11 @@ export function varietyText(opts: DailyOptions, history: Workout[], lookup: Look
     return !!ex && allowed(ex, opts, rehab, dose);
   };
   const lately = recentTimes(history, now);
-  const often = [...lately].filter(([id, n]) => n >= 3 && usable(id) && !lookup(id)?.warmup).sort((a, b) => b[1] - a[1]);
-  const rested = [...habits(history, []).times.keys()].filter((id) => usable(id) && !lately.has(id));
+  const often = [...lately].filter(([id, n]) => n >= OFTEN && usable(id) && !isMainLift(lookup(id)!)).sort((a, b) => b[1] - a[1]);
+  const rested = [...timesDone(history).keys()].filter((id) => usable(id) && !lately.has(id));
   return [
     often.length
-      ? `- Done too often in the last ${REPEAT_DAYS} days: ${often.map(([id, n]) => `${id} ×${n}`).join(', ')}. Use another exercise for the muscle; one of these only when nothing else trains it.`
+      ? `- Done most in the last ${REPEAT_DAYS} days: ${often.map(([id, n]) => `${id} ×${n}`).join(', ')}. Rotate to another of his own exercises for the muscle when there's a good one.`
       : '',
     rested.length ? `- Not done for ${REPEAT_DAYS} days or more, good to bring back: ${rested.join(', ')}.` : '',
   ].filter(Boolean);
@@ -77,7 +82,9 @@ const ORDER_RULES =
   'Order: heavy compound lifts first, smaller ones after; never an isolation exercise before a compound that uses the same muscle ' +
   '(no triceps before bench or pressing, no curls before rows or pulldowns, no flyes before a press, no lateral raises before ' +
   'overhead pressing). Core last. Supersets pair exercises that share no main muscle and where neither tires the other ' +
-  '(biceps with triceps, chest with rear delts); no heavy barbell lift in a superset unless time is short.';
+  '(biceps with triceps, chest with rear delts); no heavy barbell lift in a superset unless time is short. ' +
+  'Kit in a superset must be usable together: dumbbells, barbells, EZ bar and bodyweight with each other; a cable only with ' +
+  'another exercise at the same cable station or with bodyweight; never a cable with dumbbells or a bar.';
 
 /** Claude plans today's workout. Everything it needs is in the system context (load, history with notes, rehab). */
 export function planPrompt(opts: DailyOptions, doseMinutes: number, history: Workout[], lookup: Lookup, rehab: RehabState | null): string {
@@ -91,7 +98,8 @@ export function planPrompt(opts: DailyOptions, doseMinutes: number, history: Wor
     '',
     'How to choose:',
     '- Train the muscles furthest below their weekly target in MUSCLE LOAD (sets done / target). A muscle with about 4 or more sets in the last 48 h rests today: no exercise with it as a main muscle, however far behind its week is.',
-    "- Variety matters: he feels he trains the same things over and over. Don't repeat his last session's exercises. Include at least two he hasn't done in the last two weeks, one or two of them new to him; the rest from what he has logged (HISTORY).",
+    `- Build it around what he does (LEARNED, HISTORY): start with one of his main lifts (bench, row, overhead press, pulldown)${opts.minutes >= 45 ? ', then a second one for other muscles' : ''}, for rested muscles, then smaller exercises from his regulars. Use his own supersets.`,
+    '- Variety comes from rotating his own exercises from session to session; at most one exercise new to him, and only when it earns its place. Leave out what LEARNED says he swaps out or never wants.',
     ...varietyText(opts, history, lookup, rehab),
     ...(opts.focus === 'core' ? [] : [`- At most ${maxCore(opts.minutes)} core exercise${maxCore(opts.minutes) > 1 ? 's' : ''}.`]),
     '- Read his notes in HISTORY and act on them: pain, a weaker side (single-arm work, weaker side first), kit he disliked, what he said he wants.',
@@ -117,7 +125,7 @@ export function tweakPrompt(request: string, shown: Routine, opts: DailyOptions,
     'Change it the way he asks and keep the rest as it is. Give the whole workout in plan, every block in order.',
     `It must still fit in ${opts.minutes} min: ${timeGuide(learnPace(history, lookup))}.`,
     ORDER_RULES,
-    'Only catalogue ids; prefer exercises he has logged (HISTORY). reps null for timed exercises; weight null (the app fills in last time).',
+    'Only catalogue ids; prefer his regulars (LEARNED) and exercises he has logged (HISTORY). reps null for timed exercises; weight null (the app fills in last time).',
     'Leave out the rehab dose block: the app adds it. No kettlebells, sled, boxes, wall balls or medicine balls unless he asks.',
     'reason: one short line, e.g. "Swapped bench for incline dumbbell press: bench taken".',
   ].join('\n');
@@ -145,11 +153,14 @@ export interface ReadCtx {
   source?: Routine;
   /** A change he asked for may use kit the day's plan leaves out. */
   asked?: boolean;
+  /** He asked for a superset himself: leave the pairs alone. */
+  keepSupersets?: boolean;
+  planPrefs?: Record<string, PlanPref>;
 }
 
 /**
  * Claude's plan, checked: `checkPlan` (ids, rehab, the dose at the end), then today's avoid chips and the kit the
- * day leaves out (unless he asked), a sound order, and time: blocks come off the end until it fits. Null when nothing
+ * day leaves out (unless he asked), supersets whose kit goes together, a sound order, and time: blocks come off the end until it fits. Null when nothing
  * usable is left.
  */
 export function readDaily(raw: RawDaily, ctx: ReadCtx): AiDaily | null {
@@ -158,7 +169,8 @@ export function readDaily(raw: RawDaily, ctx: ReadCtx): AiDaily | null {
   const dropped = [...checked.dropped];
   const dose = checked.blocks.filter((b) => b.rehabDose);
   const doseIds = new Set(dose.flatMap((b) => b.items.map((i) => i.exerciseId)));
-  const ok = (ex: Exercise) => allowed(ex, opts, rehab, doseIds);
+  const learned = learn(ctx.history, ctx.routines, ctx.planPrefs);
+  const ok = (ex: Exercise) => allowed(ex, opts, rehab, doseIds) && !isNever(learned, ex.id);
   let blocks: RoutineBlock[] = [];
   for (const b of checked.blocks.filter((x) => !x.rehabDose)) {
     const items = b.items.filter((i) => {
@@ -168,6 +180,11 @@ export function readDaily(raw: RawDaily, ctx: ReadCtx): AiDaily | null {
       return false;
     });
     if (items.length) blocks.push(items.length > 1 && b.superset ? { superset: true, items } : { items });
+  }
+  if (!ctx.keepSupersets) {
+    const kit = fixSupersets(blocks, opts.minutes, learned, { ...ctx, exercises: [] });
+    blocks = kit.blocks;
+    dropped.push(...kit.changed);
   }
   const ordered = orderBlocks(blocks, lookup);
   blocks = ordered.blocks;
@@ -183,7 +200,7 @@ export function readDaily(raw: RawDaily, ctx: ReadCtx): AiDaily | null {
     dropped.push(`Left out ${last.items.map((i) => lookup(i.exerciseId)?.name ?? i.exerciseId).join(' + ')}: over ${opts.minutes} min`);
   }
   if (!blocks.length) return null;
-  const known = habits(ctx.history, []).times;
+  const known = timesDone(ctx.history);
   const ids = blocks.flatMap((b) => b.items.map((i) => i.exerciseId));
   return {
     name: (raw.plan?.name ?? '').trim().slice(0, 40) || ctx.source?.name || 'Today',

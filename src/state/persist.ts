@@ -41,6 +41,7 @@ export function load(): State {
     customExercises: [],
     remoteShas: {},
     videos: {},
+    planPrefs: {},
     ai: DEFAULT_AI(),
   };
   try {
@@ -59,6 +60,7 @@ export function load(): State {
       customExercises: saved.customExercises ?? [],
       remoteShas: saved.remoteShas ?? {},
       videos: saved.videos ?? {},
+      planPrefs: saved.planPrefs ?? {},
       ai: { ...DEFAULT_AI(), ...saved.ai },
     };
   } catch {
@@ -69,7 +71,7 @@ export function load(): State {
 /** Everything worth keeping across reloads (not the sync's busy flag or last error). */
 export function save(state: State) {
   try {
-    const { history, active, settings, sync, prefs, rest, hold, routines, customExercises, remoteShas, videos, ai } = state;
+    const { history, active, settings, sync, prefs, rest, hold, routines, customExercises, remoteShas, videos, planPrefs, ai } = state;
     localStorage.setItem(
       KEY,
       JSON.stringify({
@@ -83,6 +85,7 @@ export function save(state: State) {
         customExercises,
         remoteShas,
         videos,
+        planPrefs,
         ai,
         sync: { queue: sync.queue, lastSync: sync.lastSync },
       }),

@@ -2,7 +2,7 @@ import { costUsd } from '../lib/claude';
 import { mergeKeyed, mergeVersioned } from '../lib/merge';
 import type { Exercise, Workout } from '../types';
 import { emptySpent } from './persist';
-import { CUSTOM_ID, enqueue, isPending, kindOf, sameOp, sameTarget, VIDEOS_ID } from './queue';
+import { CUSTOM_ID, enqueue, isPending, kindOf, sameOp, sameTarget, PLAN_PREFS_ID, VIDEOS_ID } from './queue';
 import type { Action, HoldState, State } from './types';
 
 const HOLD_LEAD_IN = 5;
@@ -150,7 +150,8 @@ export function reducer(state: State, action: Action): State {
         : state.customExercises;
       // a pin still waiting to sync is newer than the copy we pulled, so a plain newest-wins merge keeps it
       const videos = remote.videos ? mergeKeyed(state.videos, remote.videos) : state.videos;
-      return { ...state, routines, customExercises, videos, remoteShas: { ...state.remoteShas, ...remote.shas } };
+      const planPrefs = remote.planPrefs ? mergeKeyed(state.planPrefs, remote.planPrefs) : state.planPrefs;
+      return { ...state, routines, customExercises, videos, planPrefs, remoteShas: { ...state.remoteShas, ...remote.shas } };
     }
     case 'aiSettings':
       return { ...state, ai: { ...state.ai, ...action.ai } };
@@ -170,6 +171,12 @@ export function reducer(state: State, action: Action): State {
       return { ...state, ai: { ...state.ai, checkIn: action.checkIn } };
     case 'aiUsageReset':
       return { ...state, ai: { ...state.ai, spent: emptySpent(action.now) } };
+    case 'planPref':
+      return {
+        ...state,
+        planPrefs: { ...state.planPrefs, [action.key]: { plan: action.plan, updatedAt: action.now } },
+        sync: { ...state.sync, queue: enqueue(state.sync.queue, { op: 'put', kind: 'planPrefs', id: PLAN_PREFS_ID }) },
+      };
     case 'videoPin':
       return {
         ...state,

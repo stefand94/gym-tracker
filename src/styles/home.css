@@ -151,8 +151,8 @@
   font-size: 15px;
 }
 
-.daily-more {
-  margin: 4px 0 0;
+.link-btn.daily-more {
+  margin: 10px 0 0;
   padding: 0;
   color: var(--text-dim);
 }
@@ -168,7 +168,8 @@
   color: var(--text-dim);
 }
 
-.daily-plan {
+/* two classes: ask.css comes later */
+.plan.daily-plan {
   margin: 12px 0;
 }
 

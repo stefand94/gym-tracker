@@ -1,110 +1,80 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { allExercises, getExercise } from '../data/library';
+import { getExercise } from '../data/library';
 import { MODEL_LABELS, type ModelKey } from '../lib/claude';
 import {
   AREAS,
   AVOID_LABELS,
+  blockMinutes,
   buildDaily,
   defaultMinutes,
+  doseFor,
   KITS,
   learnPace,
-  planMinutes,
-  TIME_CHOICES,
   type Area,
   type Avoid,
   type DailyOptions,
 } from '../lib/daily';
-import { asRoutine, DAILY_AI_SCHEMA, planPrompt, readDaily, tweakPrompt, type AiDaily, type RawDaily } from '../lib/dailyAi';
+import { asRoutine, DAILY_AI_SCHEMA, planPrompt, readDaily, tweakPrompt, type RawDaily } from '../lib/dailyAi';
+import { applySwaps, fitAll, plannedFrom, type Fits } from '../lib/day';
+import { learn } from '../lib/learn';
 import { routineMap } from '../lib/muscleLoad';
-import { doseItems, rehabDose, rehabState, type Dose } from '../lib/rehab';
+import { doseItems } from '../lib/rehab';
 import { workoutFromRoutine } from '../lib/workout';
 import { useStore } from '../state/store';
 import { aiMessage, useClaude } from '../state/useClaude';
-import type { RoutineBlock, Workout } from '../types';
+import { useDaySaved } from '../state/useDaySaved';
+import { usePlanInput } from '../state/usePlanInput';
+import type { PlanSwap, Workout } from '../types';
 import { BodyMap } from './BodyMap';
 import { IconSend, IconSpark } from './Icons';
+import { PlanList, TimeSeg } from './PlanList';
 
-/** Today's choices and Claude's answers, kept on this device until midnight so leaving Home doesn't lose them. */
+/** A plan at every length (see `fitAll`), kept as it was made: switching length and back never changes it. */
+interface Made {
+  name: string;
+  reason: string;
+  fits: Fits;
+  /** What the checks changed on Claude's plan. */
+  dropped?: string[];
+}
+
+/** The day's plan for one set of focus and avoid chips. */
+interface DayPlan {
+  draft: Made;
+  ai?: Made & { model: ModelKey };
+  /** Claude's change to the plan, and the swaps made before it (they're in it; Undo brings them back). */
+  tweak?: Made & { request: string; before: PlanSwap[] };
+  swaps: PlanSwap[];
+}
+
+/** Today's choices and plans, kept on this device until midnight so leaving Home doesn't lose them. */
 interface Saved {
-  day: string;
   minutes: number;
   focus?: Area;
   avoid: Avoid[];
-  /** Claude's plan for the choices it was made for (`for`, see choicesKey). */
-  ai?: AiDaily & { for: string; model: ModelKey };
-  /** Claude's change to the plan on screen (`for` is that plan's draftKey). */
-  tweak?: AiDaily & { request: string; for: string };
+  plans: Record<string, DayPlan>;
 }
 
 const KEY = 'gym-tracker:today';
-const today = () => new Date().toLocaleDateString('en-CA');
 /** Wait this long after the last chip tap before asking Claude, so tapping through chips costs one call. */
 const SETTLE_MS = 900;
 
-function load(): Saved {
-  const fresh: Saved = { day: today(), minutes: defaultMinutes(), avoid: [] };
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
-    return s && s.day === fresh.day ? { ...fresh, ...s } : fresh;
-  } catch {
-    return fresh;
-  }
-}
+const fresh = (): Saved => ({ minutes: defaultMinutes(), avoid: [], plans: {} });
 
-/** What a plan is, so a change made to an older plan isn't shown on a new one. */
-const draftKey = (blocks: RoutineBlock[]) => blocks.map((b) => b.items.map((i) => i.exerciseId).join('+')).join(',');
-
-/** The choices and the history a plan was made from: a finished workout or a new chip means a new plan. */
-const choicesKey = (o: DailyOptions, finished: number) =>
-  [o.minutes, o.focus ?? '', [...(o.avoid ?? [])].sort().join('+'), finished].join('|');
-
-/** The hamstring work at the end, as it will be filled in when the workout starts. */
-function DoseRow({ dose }: { dose: Dose }) {
-  return (
-    <li className="plan-dose">
-      Hamstring rehab{dose.note && <span className="dim"> ({dose.note})</span>}
-      {dose.items.map((i) => (
-        <div key={i.exerciseId}>
-          {getExercise(i.exerciseId)?.name ?? i.exerciseId}
-          {i.sets ? <span className="dim"> · {i.sets} sets</span> : null}
-        </div>
-      ))}
-    </li>
-  );
-}
-
-function PlanList({ blocks, newIds, dose }: { blocks: RoutineBlock[]; newIds: string[]; dose: (b: RoutineBlock) => Dose }) {
-  return (
-    <ol className="plan daily-plan">
-      {blocks.map((b, n) =>
-        b.rehabDose ? (
-          <DoseRow key={n} dose={dose(b)} />
-        ) : (
-          <li key={n} className={b.superset ? 'plan-ss' : ''}>
-            {b.superset && <span className="badge badge-ss">Superset</span>}
-            {b.items.map((i) => (
-              <div key={i.exerciseId}>
-                {getExercise(i.exerciseId)?.name ?? i.exerciseId}
-                {i.sets ? <span className="dim"> · {i.sets} sets</span> : null}
-                {newIds.includes(i.exerciseId) && <span className="new-tag">New</span>}
-              </div>
-            ))}
-          </li>
-        ),
-      )}
-    </ol>
-  );
-}
+/** What a plan belongs to: the chips and the history it was made from. Not the minutes: one plan per day, at any length. */
+const choicesKey = (o: DailyOptions, finished: number) => [o.focus ?? '', [...(o.avoid ?? [])].sort().join('+'), finished].join('|');
 
 /**
- * Home's main card: today's workout. The app's own draft (muscle load, the last session, the exercises he does,
- * sized to his time) shows at once; with a key, Claude plans the day on the model picked in Settings and its plan
- * takes over when it arrives. Focus and avoid chips replan; ✦ lets Claude change the plan ("bench is taken").
+ * Home's main card: today's workout. The app's own draft shows at once; with a key, Claude plans the day on the model
+ * picked in Settings and its plan takes over when it arrives. The minutes only add to the plan or trim it. Focus and
+ * avoid chips replan; tapping an exercise swaps it; ✦ lets Claude change the plan ("bench is taken").
  */
 export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
   const { state } = useStore();
   const { ask, ready } = useClaude();
-  const [saved, setSaved] = useState<Saved>(load);
+  const input = usePlanInput();
+  const { rehab } = input;
+  const [saved, setSaved] = useDaySaved(KEY, fresh);
   const [more, setMore] = useState(!!saved.focus || saved.avoid.length > 0);
   const [text, setText] = useState('');
   const [planning, setPlanning] = useState(false);
@@ -119,32 +89,35 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
     },
     [],
   );
-  useEffect(() => localStorage.setItem(KEY, JSON.stringify(saved)), [saved]);
 
-  const rehab = useMemo(() => rehabState(state.history, state.routines), [state.history, state.routines]);
-  const opts = useMemo<DailyOptions>(
-    () => ({ minutes: saved.minutes, focus: saved.focus, avoid: saved.avoid }),
-    [saved.minutes, saved.focus, saved.avoid],
-  );
-  const draft = useMemo(
-    () => buildDaily({ history: state.history, routines: state.routines, exercises: allExercises(), lookup: getExercise, rehab }, opts),
-    // allExercises() follows the custom exercises
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.history, state.routines, state.customExercises, rehab, opts],
-  );
+  const { minutes } = saved;
+  const opts = useMemo<DailyOptions>(() => ({ minutes, focus: saved.focus, avoid: saved.avoid }), [minutes, saved.focus, saved.avoid]);
   const finished = state.history.filter((w) => w.finishedAt).length;
   const choices = choicesKey(opts, finished);
-  const ai = saved.ai?.for === choices ? saved.ai : undefined;
-  const base: AiDaily = ai ?? {
-    name: draft.routine.name,
-    reason: draft.reason,
-    blocks: draft.routine.blocks,
-    newIds: draft.newIds,
-    dropped: [],
-    minutes: draft.minutes,
-  };
-  const tweak = saved.tweak?.for === draftKey(base.blocks) ? saved.tweak : undefined;
-  const shown = tweak ?? base;
+  const kept = saved.plans[choices];
+  /** The draft is made once per set of chips and then kept, so it doesn't drift during the day. */
+  const day = useMemo<DayPlan>(() => {
+    if (kept) return kept;
+    const base = { ...opts, minutes: defaultMinutes() };
+    const d = buildDaily(input, base);
+    return { draft: { name: d.routine.name, reason: d.reason, fits: fitAll(d.routine.blocks, base.minutes, input, base) }, swaps: [] };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kept, choices]);
+  useEffect(() => {
+    if (!kept) setSaved((s) => (s.plans[choices] ? s : { ...s, plans: { ...s.plans, [choices]: day } }));
+  }, [kept, choices, day, setSaved]);
+  const setDay = useCallback(
+    (p: Partial<DayPlan>) => setSaved((s) => ({ ...s, plans: { ...s.plans, [choices]: { ...(s.plans[choices] ?? day), ...p } } })),
+    [choices, day, setSaved],
+  );
+
+  const { ai, tweak, swaps } = day;
+  const made: Made = tweak ?? ai ?? day.draft;
+  const planned = useMemo(() => made.fits[minutes] ?? [], [made, minutes]);
+  const blocks = useMemo(
+    () => applySwaps(planned, swaps, minutes, learn(state.history, state.routines, state.planPrefs), input),
+    [planned, swaps, minutes, state.history, state.routines, state.planPrefs, input],
+  );
   const short = (m: ModelKey) => MODEL_LABELS[m].split(' ')[0];
 
   const plan = useCallback(async () => {
@@ -152,13 +125,11 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
     const abort = (planAbort.current = new AbortController());
     setPlanning(true);
     setError(null);
-    const doseEstimate = planMinutes(
-      draft.routine.blocks.filter((b) => b.rehabDose).map((b) => ({ ...b, items: doseItems(b, rehab, state.routines, getExercise) })),
-      getExercise,
-    );
+    const dose = doseFor(input).filled;
+    const pace = learnPace(input.history, getExercise);
     try {
       const { data, model } = await ask<RawDaily>({
-        prompt: planPrompt(opts, doseEstimate * learnPace(state.history, getExercise), state.history, getExercise, rehab),
+        prompt: planPrompt(opts, dose ? blockMinutes(dose, getExercise) * pace : 0, input.history, getExercise, rehab),
         schema: DAILY_AI_SCHEMA,
         use: 'plan',
         withToday: true,
@@ -166,34 +137,45 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
         signal: abort.signal,
       });
       if (abort.signal.aborted) return;
-      const p = readDaily(data, { opts, history: state.history, routines: state.routines, rehab, lookup: getExercise });
+      const p = readDaily(data, { ...input, opts });
       if (!p) setError({ msg: 'Claude’s plan had nothing the app could use, so this is the app’s own.', for: choices });
-      else setSaved((s) => ({ ...s, ai: { ...p, for: choices, model }, tweak: undefined }));
+      else {
+        const fits = fitAll(p.blocks, opts.minutes, input, opts);
+        setDay({ ai: { name: p.name, reason: p.reason, dropped: p.dropped, fits, model }, tweak: undefined, swaps: [] });
+      }
     } catch (e) {
       if (!abort.signal.aborted) setError({ msg: aiMessage(e), for: choices });
     } finally {
       if (planAbort.current === abort) setPlanning(false);
     }
-  }, [ask, opts, draft, state.history, state.routines, rehab, choices]);
+  }, [ask, opts, input, rehab, choices, setDay]);
 
-  // ready on open: Claude plans once a day per set of choices; chip taps settle first so they cost one call
+  // ready on open: Claude plans once a day per set of chips; taps settle first so they cost one call. Anything already
+  // changed on the draft (a swap) is kept: then he asks for a plan himself.
   const failed = error?.for === choices;
-  const hasAi = !!ai;
+  const touched = !!ai || !!tweak || swaps.length > 0;
   useEffect(() => {
-    if (!ready || hasAi || failed) return;
+    if (!ready || touched || failed) return;
     const t = setTimeout(() => void plan(), SETTLE_MS);
     return () => clearTimeout(t);
     // `plan` is new on every history change; the choices are what should trigger a plan
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, choices, hasAi, failed]);
+  }, [ready, choices, minutes, touched, failed]);
 
-  const change = (p: Partial<Saved>) => {
+  const stop = () => {
     planAbort.current?.abort();
     tweakAbort.current?.abort();
     setPlanning(false);
     setChanging(false);
     setError(null);
-    setSaved((s) => ({ ...s, ...p, tweak: undefined }));
+  };
+  const change = (p: Partial<Saved>) => {
+    stop();
+    setSaved((s) => ({ ...s, ...p }));
+  };
+  const onSwaps = (next: PlanSwap[]) => {
+    stop();
+    setDay({ swaps: next });
   };
   const legsOk = !rehab || rehab.done;
   const areas = AREAS.filter((a) => a !== 'legs' || legsOk);
@@ -206,7 +188,7 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
     setError(null);
     tweakAbort.current?.abort();
     const abort = (tweakAbort.current = new AbortController());
-    const from = asRoutine(base);
+    const from = asRoutine({ name: made.name, blocks });
     try {
       const { data } = await ask<RawDaily>({
         prompt: tweakPrompt(q, from, opts, getExercise, state.history),
@@ -216,18 +198,15 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
         signal: abort.signal,
       });
       if (abort.signal.aborted) return;
-      const t = readDaily(data, {
-        opts,
-        history: state.history,
-        routines: state.routines,
-        rehab,
-        lookup: getExercise,
-        source: from,
-        asked: true,
-      });
+      const t = readDaily(data, { ...input, opts, source: from, asked: true, keepSupersets: /super\s?-?set/i.test(q) });
       if (!t) setError({ msg: 'Claude’s change had nothing the app could use.', for: choices });
       else {
-        setSaved((s) => ({ ...s, tweak: { ...t, request: q, for: draftKey(base.blocks) } }));
+        // what the change took out stays out of the longer versions too
+        const has = new Set(t.blocks.flatMap((b) => b.items.map((i) => i.exerciseId)));
+        const gone = new Set(blocks.flatMap((b) => b.items.map((i) => i.exerciseId)).filter((id) => !has.has(id)));
+        const fits = fitAll(t.blocks, minutes, { ...input, exercises: input.exercises.filter((e) => !gone.has(e.id)) }, opts);
+        const before = [...(tweak?.before ?? []), ...swaps];
+        setDay({ tweak: { name: t.name, reason: t.reason, dropped: t.dropped, fits, request: q, before }, swaps: [] });
         setText('');
       }
     } catch (e) {
@@ -238,34 +217,34 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
   };
 
   const start = () => {
-    const w = workoutFromRoutine(asRoutine(shown), state.history, getExercise, new Date(), (rb) =>
+    const w = workoutFromRoutine(asRoutine({ name: made.name, blocks }), state.history, getExercise, new Date(), (rb) =>
       doseItems(rb, rehab, state.routines, getExercise),
     );
     delete w.routineId;
-    onStart(w);
+    onStart({ ...w, planned: plannedFrom(made === day.draft ? 'app' : 'claude', planned, [...(tweak?.before ?? []), ...swaps]) });
   };
 
   const picked = [saved.focus && `Focus ${AVOID_LABELS[saved.focus].toLowerCase()}`, saved.avoid.length && `avoiding ${saved.avoid.length}`]
     .filter(Boolean)
     .join(' · ');
-  const hasWork = shown.blocks.some((b) => !b.rehabDose);
-  const notes = tweak ? tweak.dropped : ai ? ai.dropped : [];
+  const hasWork = blocks.some((b) => !b.rehabDose);
+  const notes = made.dropped ?? [];
 
   return (
     <div className="card today daily">
       <div className="today-label">Today</div>
       <div className="spread today-top">
         <div className="grow">
-          <div className="today-name">{shown.name}</div>
-          <div className="routine-meta">{shown.reason || base.reason}</div>
+          <div className="today-name">{made.name}</div>
+          <div className="routine-meta">{made.reason || (ai ?? day.draft).reason}</div>
         </div>
-        <BodyMap load={routineMap(shown.blocks, getExercise)} size="mini" />
+        <BodyMap load={routineMap(blocks, getExercise)} size="mini" />
       </div>
 
       {ready && (
         <div className="daily-source small" aria-live="polite">
           <IconSpark />
-          {planning || (!ai && !failed) ? (
+          {planning || (!touched && !failed) ? (
             <span className="dim grow">{short(state.ai.planModel)} is planning your day. The app’s quick draft is below until then.</span>
           ) : ai ? (
             <>
@@ -285,19 +264,7 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
         </div>
       )}
 
-      <div className="seg daily-time" role="radiogroup" aria-label="Time you have">
-        {TIME_CHOICES.map((m) => (
-          <button
-            key={m}
-            role="radio"
-            aria-checked={saved.minutes === m}
-            className={'seg-btn' + (saved.minutes === m ? ' on' : '')}
-            onClick={() => saved.minutes !== m && change({ minutes: m })}
-          >
-            {m} min
-          </button>
-        ))}
-      </div>
+      <TimeSeg minutes={minutes} onChange={(m) => change({ minutes: m })} />
 
       <button className="link-btn small daily-more" aria-expanded={more} onClick={() => setMore((o) => !o)}>
         {more ? 'Hide focus and avoid' : picked || 'Focus or avoid something'}
@@ -336,7 +303,7 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
       )}
 
       {hasWork ? (
-        <PlanList blocks={shown.blocks} newIds={shown.newIds} dose={(b) => rehabDose(b, rehab, state.routines, getExercise)} />
+        <PlanList blocks={blocks} swaps={swaps} input={input} opts={opts} onSwaps={onSwaps} />
       ) : (
         <div className="small dim daily-empty">Nothing fits those choices. Try avoiding less.</div>
       )}
@@ -347,7 +314,7 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
           <span>
             <IconSpark /> Changed: “{tweak.request}”
           </span>
-          <button className="link-btn small" onClick={() => setSaved((s) => ({ ...s, tweak: undefined }))}>
+          <button className="link-btn small" onClick={() => setDay({ tweak: undefined, swaps: tweak.before })}>
             Undo change
           </button>
         </div>
@@ -379,7 +346,7 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
       {error && error.for === choices && <div className="error-text small">{error.msg}</div>}
 
       <button className="btn btn-primary btn-block btn-lg daily-go" onClick={start} disabled={!hasWork || changing}>
-        Start {shown.name}
+        Start {made.name}
       </button>
     </div>
   );
