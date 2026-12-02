@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getExercise } from '../../data/library';
 import { primeAudio, tickFeedback } from '../../lib/alert';
 import { weightStep } from '../../lib/format';
+import { MAX_SECONDS, MAX_WEIGHT } from '../../lib/numField';
 import { rightSeconds } from '../../lib/sides';
 import { completeHold, SWITCH_SIDES, toggleSet, toggleWarmup, updateSetForward, updateWarmup, type SetPatch } from '../../lib/workout';
 import { useStore, type HoldState } from '../../state/store';
@@ -21,17 +22,41 @@ export function fieldLabels(ex: Exercise): string[] {
 function SetFields({ ex, set, onChange, units }: { ex: Exercise; set: SetEntry; onChange: (p: SetPatch) => void; units: boolean }) {
   const u = (s: string) => (units ? s : '');
   if (ex.type === 'timed')
-    return <Stepper label="Seconds" unit={u('s')} step={5} value={set.seconds} onChange={(v) => onChange({ seconds: Math.round(v) })} />;
+    return (
+      <Stepper
+        label="Seconds"
+        unit={u('s')}
+        step={5}
+        max={MAX_SECONDS}
+        value={set.seconds}
+        onChange={(v) => onChange({ seconds: Math.round(v) })}
+      />
+    );
   if (ex.type === 'bodyweight')
     return (
       <>
-        <NumInput label="Added weight" unit={u('+kg')} decimals value={set.weight ?? 0} onChange={(v) => onChange({ weight: v })} />
+        <NumInput
+          label="Added weight"
+          unit={u('+kg')}
+          decimals
+          max={MAX_WEIGHT}
+          value={set.weight ?? 0}
+          onChange={(v) => onChange({ weight: v })}
+        />
         <Stepper label="Reps" unit={u('reps')} step={1} value={set.reps} onChange={(v) => onChange({ reps: Math.round(v) })} />
       </>
     );
   return (
     <>
-      <Stepper label="Weight" unit={u('kg')} step={weightStep(ex)} decimals value={set.weight} onChange={(v) => onChange({ weight: v })} />
+      <Stepper
+        label="Weight"
+        unit={u('kg')}
+        step={weightStep(ex)}
+        decimals
+        max={MAX_WEIGHT}
+        value={set.weight}
+        onChange={(v) => onChange({ weight: v })}
+      />
       <Stepper label="Reps" unit={u('reps')} step={1} value={set.reps} onChange={(v) => onChange({ reps: Math.round(v) })} />
     </>
   );
@@ -165,6 +190,7 @@ export function SetRow({
               label={`${s === 'L' ? 'Left' : 'Right'} side seconds`}
               unit={units ? `s ${s}` : s}
               step={5}
+              max={MAX_SECONDS}
               value={seconds}
               onChange={(v) => change(s === 'L' ? { seconds: Math.round(v) } : { secondsR: Math.round(v) })}
             />

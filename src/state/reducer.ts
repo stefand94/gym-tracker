@@ -1,6 +1,7 @@
 import { costUsd } from '../lib/claude';
 import { mergeKeyed, mergeVersioned } from '../lib/merge';
 import { isWorkout } from '../lib/valid';
+import { clearSkipped } from '../lib/workout';
 import type { Exercise, Workout } from '../types';
 import { emptySpent } from './persist';
 import { CUSTOM_ID, enqueue, isPending, kindOf, sameOp, sameTarget, PLAN_PREFS_ID, VIDEOS_ID } from './queue';
@@ -18,7 +19,7 @@ export function reducer(state: State, action: Action): State {
       return state.active ? { ...state, active: action.fn(state.active) } : state;
     case 'finish': {
       if (!state.active) return state;
-      const done: Workout = { ...state.active, finishedAt: action.now };
+      const done: Workout = { ...clearSkipped(state.active), finishedAt: action.now };
       return {
         ...state,
         active: null,

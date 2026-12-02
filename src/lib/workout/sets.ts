@@ -2,7 +2,7 @@
 
 import type { Lookup, SetEntry, Workout } from '../../types';
 import { lastPerformance } from '../prefill';
-import { mapItem } from './core';
+import { mapItem, withoutStaleGoUp } from './core';
 import { fromLast, warmupSets, withFreshWarmups } from './plan';
 
 export type SetPatch = Partial<Pick<SetEntry, 'weight' | 'reps' | 'seconds' | 'secondsR'>>;
@@ -61,10 +61,10 @@ export function updateSet(w: Workout, itemId: string, setIndex: number, patch: S
 export function updateSetForward(w: Workout, itemId: string, setIndex: number, patch: SetPatch, lookup?: Lookup): Workout {
   return mapItem(w, itemId, (i) =>
     withFreshWarmups(
-      {
+      withoutStaleGoUp(i, {
         ...i,
         sets: i.sets.map((s, idx) => (idx === setIndex || (idx > setIndex && !s.done) ? { ...s, ...patch } : s)),
-      },
+      }),
       patch.weight !== undefined ? lookup : undefined,
     ),
   );

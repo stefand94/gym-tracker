@@ -9,6 +9,8 @@ import {
   addItemNote,
   addNote,
   addReply,
+  replyFits,
+  editNote,
   removeItemNote,
   removeNote,
   threadOf,
@@ -72,6 +74,26 @@ describe('notes', () => {
     const s = addNote(addNote(w, ' slept badly ', 'a'), 'legs fine', 'b');
     expect(s.note).toBe('slept badly\nlegs fine');
     expect(removeNote(removeNote(s, 0), 0)).not.toHaveProperty('note');
+  });
+
+  it('rewords a message in one go: it moves to the end and is unread again', () => {
+    const chat = addNote(addReply(addNote(start(), 'left hurt', 't1'), 1, 'How bad?', [], 't2'), 'a 4', 't3');
+    const out = editNote(chat, 0, 'right hurt', 't4');
+    expect(out.note).toBe('a 4\nright hurt');
+    expect(threadOf(out).map((m) => m.at)).toEqual(['t2', 't3', 't4']);
+    expect(editNote(chat, 0, '  ', 't4')).toBe(chat);
+    // the only message too
+    expect(editNote(addNote(start(), 'one', 't1'), 0, 'two', 't2').note).toBe('two');
+  });
+
+  it('takes one reply per message, and none to words that changed while Claude read', () => {
+    const one = addNote(start(), 'left hurt', 't1');
+    const read = threadOf(one);
+    expect(replyFits(read, one)).toBe(true);
+    expect(replyFits(read, addNote(one, 'fine now', 't2'))).toBe(true);
+    expect(replyFits(read, addReply(one, 1, 'Got it.', [], 't2'))).toBe(false);
+    expect(replyFits(read, editNote(one, 0, 'right hurt', 't2'))).toBe(false);
+    expect(replyFits(read, removeNote(one, 0))).toBe(false);
   });
 
   it('reads notes written before threads', () => {
@@ -145,11 +167,32 @@ describe('notes', () => {
     expect(findItem(w, item.id)).toMatchObject({ pain: 3, trackPain: true, note: 'x' });
     w = applySuggestion(w, item.id, 0, [], getExercise);
     const after = findItem(w, item.id)!;
-    expect(after.sets).toEqual([{ weight: 22.5, reps: 6, done: true }]);
-    expect(after.status).toBe('done');
+    expect(after.sets[0]).toMatchObject({ weight: 22.5, reps: 6, done: true });
+    expect(after.sets).toHaveLength(item.sets.length);
     w = dismissSuggestion(w, item.id, 0);
     expect(findItem(w, item.id)!.noteSuggestions).toEqual([]);
     expect(findItem(w, item.id)!.station).toBeUndefined();
+  });
+
+  it('a chip with fewer sets than planned keeps the others, still to do', () => {
+    const w = start();
+    const first = w.blocks[0].items[0];
+    const s = { kind: 'sets' as const, sets: [{ weight: 40, reps: 6 }], label: 'x' };
+    const set = (done: boolean) => ({ weight: 50, reps: 8, done, ...(done ? { at: 't1' } : {}) });
+    const w2 = {
+      ...w,
+      blocks: w.blocks.map((b, n) =>
+        n
+          ? b
+          : {
+              ...b,
+              items: b.items.map((i, k) => (k ? i : { ...i, sets: [set(true), set(false), set(false), set(false)], noteSuggestions: [s] })),
+            },
+      ),
+    };
+    const item = findItem(applySuggestion(w2, first.id, 0, [], getExercise), first.id)!;
+    expect(item.sets).toEqual([{ weight: 40, reps: 6, done: true, at: 't1' }, set(false), set(false), set(false)]);
+    expect(item.status).toBe('pending');
   });
 
   it('swaps an exercise in the routine for next time, keeping sets and reps', () => {

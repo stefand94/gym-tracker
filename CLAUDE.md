@@ -135,6 +135,8 @@ over it. Claude sees the list as STUCK in its context.
 phase 3 exercise, the ones that came up longest ago, a hinge/bridge with a curl, 2 sets each. Phase 3 work waits 36 h after the
 last time; pain 3/10 last time means phase 2 only; over 3 (or worse next morning) means a phase back until a scored session
 goes well. The Today card lists its exercises and says why when it's lighter.
+**Whose pain counts** (`rehabItems`): every exercise of a phase session, the dose, and anything else whose muscles include the
+hamstrings. A sore shoulder on the bench changes nothing. Finish asks for a score that's missing (`missingPain`, `FinishSheet.tsx`).
 **Passing a phase** (`walk`): 2 good sessions in a row (pain logged at 2/10 or less, not worse next morning). A phase routine counts 1, a
 workout whose dose had an exercise of the current phase ½ (`DOSE_CREDIT`); Home shows this as 4 points. Pain over 2 starts the count again, no
 pain score changes nothing. A passed phase moves on with the next dose. The last phase (running) also needs one full phase session.
@@ -153,7 +155,9 @@ Bump `APP_VERSION` in `src/version.ts` by 0.1 for each change set (0.9 → 1.0 �
 
 - `src/lib/workout/`: the workout in progress, one concern per file: `plan` (starting sets, go-up, warm-ups),
   `sets` and `items` (edits), `stall` (the fixes for a stuck exercise), `layout` (blocks, supersets, the reorder sheet's moves, the rehab dose's edge), `intervals`,
-  `status`. Import from `lib/workout`.
+  `status`. Import from `lib/workout`. New blocks go in through `appendBlocks` (before the rehab dose). Skipping keeps an
+  exercise's ticks so Unskip brings them back; `clearSkipped` drops them on finish.
+- `src/lib/numField.ts`: what a typed number means in every number box (`Stepper`, `NumInput`): unchanged = no edit, over the max = refused.
 - `src/components/workout/`: the workout card (`WorkoutBlockView` → single, superset or collapsed block; tap a header to fold it).
   `useFollowWorkout` keeps the screen on the current block and the next set. A set's label (1, A1, W) shows inside its
   tick until it's done. `useUndo` (`UndoProvider`, `useUndoable(label, fn)`): workout edits that reshape it (replace,

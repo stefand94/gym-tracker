@@ -19,6 +19,7 @@
 .wo-title {
   display: block;
   width: 100%;
+  text-overflow: ellipsis;
   border: none;
   background: transparent;
   padding: 0;
@@ -507,4 +508,10 @@ body.lifting {
   .undo-toast {
     animation: none;
   }
+}
+
+/* the sheet before finishing */
+.finish-text {
+  margin: 0;
+  line-height: 1.45;
 }

@@ -14,7 +14,7 @@ import { describeChanges, routineFromWorkout, routineWithWorkout, sameRoutineLay
 import { workoutPath } from '../lib/sync';
 import { useStore } from '../state/store';
 import { NoteChat, WorkoutNoteCard } from '../components/NoteSheet';
-import { addNote, removeNote, threadOf } from '../lib/notes';
+import { addNote, editNote, removeNote, threadOf } from '../lib/notes';
 import type { Workout } from '../types';
 import { ClaudeButton } from '../components/ClaudeButton';
 
@@ -113,6 +113,7 @@ export function HistoryDetail() {
           thread={threadOf(w)}
           placeholder="How did it go? Energy, sleep, anything that hurt…"
           onSend={(t) => dispatch({ type: 'historyUpdate', workout: addNote(w, t, new Date().toISOString()) })}
+          onEdit={(k, t) => dispatch({ type: 'historyUpdate', workout: editNote(w, k, t, new Date().toISOString()) })}
           onRemove={(k) => dispatch({ type: 'historyUpdate', workout: removeNote(w, k) })}
           onClose={() => setNoting(false)}
         />

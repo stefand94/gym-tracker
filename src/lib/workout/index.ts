@@ -1,4 +1,4 @@
-export { deriveStatus } from './core';
+export { deriveStatus, withoutStaleGoUp } from './core';
 export * from './intervals';
 export * from './items';
 export * from './layout';

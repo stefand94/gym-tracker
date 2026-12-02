@@ -17,6 +17,10 @@ import {
   addRound,
   workoutFromRoutine,
   addExercise,
+  appendBlocks,
+  clearSkipped,
+  missingPain,
+  setPain,
   emptyWorkout,
   workoutProgress,
   replaceItem,
@@ -131,15 +135,22 @@ describe('ticking sets', () => {
     expect(w.blocks[0].items[0].sets.some((s) => s.done)).toBe(false);
   });
 
-  it('skip clears ticks and can be undone', () => {
+  it('unskipping brings the ticks back, and a skipped exercise counts for nothing', () => {
     let w = fresh();
     const id = itemId(w, 0);
-    w = toggleSet(w, id, 0);
+    w = toggleSet(w, id, 0, 't1');
+    const before = w;
     w = toggleSkip(w, id);
     expect(w.blocks[0].items[0].status).toBe('skipped');
-    expect(w.blocks[0].items[0].sets.some((s) => s.done)).toBe(false);
-    w = toggleSkip(w, id);
-    expect(w.blocks[0].items[0].status).toBe('pending');
+    expect(workoutProgress(w)).toEqual({ done: 0, total: 5 });
+    // finishing like this leaves no ticks (or their times) behind
+    const sets = clearSkipped(w).blocks[0].items[0].sets;
+    expect(sets.some((s) => s.done || s.at)).toBe(false);
+    expect(clearSkipped(before)).toEqual(before);
+    expect(toggleSkip(w, id)).toEqual(before);
+    // the same for one that was all done
+    const done = toggleComplete(before, id);
+    expect(toggleSkip(toggleSkip(done, id), id).blocks[0].items[0].status).toBe('done');
   });
 
   it('editing the exercise default only changes unticked sets', () => {
@@ -369,6 +380,15 @@ describe('replacing an exercise', () => {
     expect(out.blocks[1].items[0].sets).toHaveLength(2);
   });
 
+  it('keeps pain tracking on, without the old score', () => {
+    const w = fresh();
+    const tracked = setPain(w, itemId(w, 0), 4);
+    const item = replaceItem(tracked, itemId(w, 0), pullup, []).blocks[0].items[0];
+    expect(item.trackPain).toBe(true);
+    expect(item.pain).toBeUndefined();
+    expect(replaceItem(w, itemId(w, 0), pullup, []).blocks[0].items[0].trackPain).toBeUndefined();
+  });
+
   it('stays inside the superset', () => {
     let w = fresh();
     const out = replaceItem(w, itemId(w, 1, 1), curl, []);
@@ -377,6 +397,36 @@ describe('replacing an exercise', () => {
     w = toggleSet(w, itemId(w, 1, 0), 0);
     const out2 = replaceItem(w, itemId(w, 1, 0), curl, []);
     expect(out2.blocks[1].items.map((i) => i.exerciseId)).toEqual(['push-up', 'hammer-curl', 'plank']);
+  });
+});
+
+describe('adding to a workout', () => {
+  const dose = (w: Workout): Workout => ({ ...w, blocks: w.blocks.map((b, n) => (n === 1 ? { ...b, rehabDose: 'hamstring' } : b)) });
+  const names = (w: Workout) => w.blocks.map((b) => b.items[0].exerciseId);
+
+  it('puts a new exercise before the rehab dose, or last without one', () => {
+    expect(names(addExercise(fresh(), plank, []))).toEqual(['hammer-curl', 'push-up', 'plank']);
+    expect(names(addExercise(dose(fresh()), plank, []))).toEqual(['hammer-curl', 'plank', 'push-up']);
+  });
+
+  it('keeps an added dose last', () => {
+    const b = (id: string, rehabDose?: 'hamstring') => ({ id, rehabDose });
+    const order = (x: { id: string }[]) => x.map((y) => y.id).join('');
+    expect(order(appendBlocks([b('a'), b('b')], [b('x'), b('d', 'hamstring')]))).toBe('abxd');
+    expect(order(appendBlocks([b('a'), b('d', 'hamstring'), b('e', 'hamstring')], [b('x'), b('y')]))).toBe('axyde');
+  });
+});
+
+describe('missing pain scores', () => {
+  it('asks for exercises that track pain, were done and have no score', () => {
+    let w = fresh();
+    const id = itemId(w, 0);
+    w = { ...w, blocks: w.blocks.map((b) => ({ ...b, items: b.items.map((i) => ({ ...i, trackPain: true })) })) };
+    expect(missingPain(w)).toEqual([]); // nothing done yet
+    w = toggleSet(w, id, 0);
+    expect(missingPain(w).map((i) => i.id)).toEqual([id]);
+    expect(missingPain(setPain(w, id, 0))).toEqual([]);
+    expect(missingPain(toggleSkip(w, id))).toEqual([]);
   });
 });
 

@@ -83,7 +83,9 @@ describe('routine edits', () => {
     const dose = next.blocks.filter((b) => b.rehabDose);
     expect(dose).toHaveLength(1);
     expect(dose[0]).toEqual(upperA.blocks.find((b) => b.rehabDose));
-    expect(next.blocks[next.blocks.length - 1].items[0].exerciseId).toBe('plank');
+    // the plank went in before the dose, which still ends the routine
+    expect(next.blocks[next.blocks.length - 2].items[0].exerciseId).toBe('plank');
+    expect(next.blocks[next.blocks.length - 1].rehabDose).toBe('hamstring');
     expect(describeChanges(upperA, next, getExercise)).toBe('Adds Plank · drops Lateral raise, Face pull');
   });
 

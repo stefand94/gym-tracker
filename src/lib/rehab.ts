@@ -1,4 +1,6 @@
-import type { Exercise, RehabArea, Routine, RoutineBlock, RoutineItem, Workout } from '../types';
+import { getExercise } from '../data/library';
+import type { MuscleId } from '../data/muscles';
+import type { Exercise, Lookup, RehabArea, Routine, RoutineBlock, RoutineItem, Workout, WorkoutItem } from '../types';
 
 /** Pain during a session at or below this counts as a good session. */
 const GOOD_MAX = 2;
@@ -11,21 +13,34 @@ export const DOSE_CREDIT = 0.5;
 
 export const AREA_LABELS: Record<RehabArea, string> = { hamstring: 'Hamstring' };
 
-/** Highest pain logged in a workout, or undefined if none was logged. */
-function sessionPain(w: Workout): number | undefined {
-  const p = w.blocks.flatMap((b) => b.items).flatMap((i) => (i.status !== 'skipped' && i.pain !== undefined ? [i.pain] : []));
+const AREA_MUSCLE: Record<RehabArea, MuscleId> = { hamstring: 'hamstrings' };
+
+/**
+ * The exercises in a workout whose pain says something about the rehab: everything in a phase session, the dose, and
+ * anything else that works the area. A sore shoulder on the bench doesn't.
+ */
+function rehabItems(w: Workout, routines: Routine[], area: RehabArea, lookup: Lookup): WorkoutItem[] {
+  if (w.routineId && routines.some((r) => r.id === w.routineId && r.rehab?.area === area)) return w.blocks.flatMap((b) => b.items);
+  const works = (i: WorkoutItem) => {
+    const ex = lookup(i.exerciseId);
+    return !!ex && [...ex.primary, ...ex.secondary].includes(AREA_MUSCLE[area]);
+  };
+  return w.blocks.flatMap((b) => (b.rehabDose === area ? b.items : b.items.filter(works)));
+}
+
+/** Highest pain logged on these exercises, or undefined if none was logged. */
+function highestPain(items: WorkoutItem[]): number | undefined {
+  const p = items.flatMap((i) => (i.status !== 'skipped' && i.pain !== undefined ? [i.pain] : []));
   return p.length ? Math.max(...p) : undefined;
 }
 
-function tracksPain(w: Workout): boolean {
-  return w.blocks.some((b) => b.items.some((i) => i.trackPain || i.pain !== undefined));
-}
+const tracksPain = (items: WorkoutItem[]) => items.some((i) => i.trackPain || i.pain !== undefined);
 
 export type Verdict = 'good' | 'bad' | 'ok' | 'unknown';
 
-/** good: ≤2 and not worse next morning · bad: >3, or worse next morning (above 2) · ok: in between. */
-export function verdict(w: Workout): Verdict {
-  const p = sessionPain(w);
+/** good: ≤2 and not worse next morning · bad: >3, or worse next morning (above 2) · ok: in between. Only rehab pain counts. */
+export function verdict(w: Workout, routines: Routine[], area: RehabArea = 'hamstring', lookup: Lookup = getExercise): Verdict {
+  const p = highestPain(rehabItems(w, routines, area, lookup));
   const next = w.nextDayPain ?? undefined;
   const worse = next !== undefined && next > Math.max(p ?? 0, GOOD_MAX);
   if ((p !== undefined && p > BAD_ABOVE) || worse) return 'bad';
@@ -75,7 +90,7 @@ const phaseRoutines = (routines: Routine[], area: RehabArea) =>
  * an exercise of the one after moves on to it. Pain over 2/10 (or worse next morning) starts the count again; a workout
  * without a pain score changes nothing. A finished rehab stays finished whatever the maintenance dose does.
  */
-function walk(oldestFirst: Workout[], phases: Routine[], phaseOf: Map<string, number>, maxPhase: number) {
+function walk(oldestFirst: Workout[], phases: Routine[], phaseOf: Map<string, number>, maxPhase: number, judge: (w: Workout) => Verdict) {
   const exercisesOf = new Map(phases.map((r) => [r.rehab!.phase, new Set(r.blocks.flatMap((b) => b.items.map((i) => i.exerciseId)))]));
   let phase = phases[0].rehab!.phase;
   let streak = 0;
@@ -99,7 +114,7 @@ function walk(oldestFirst: Workout[], phases: Routine[], phaseOf: Map<string, nu
       if (!did.length || (phase >= maxPhase && full && streak >= STREAK)) continue;
       if (streak >= STREAK && has(phase + 1)) move(phase + 1);
     }
-    const v = verdict(w);
+    const v = judge(w);
     if (v === 'ok' || v === 'bad') {
       streak = 0;
       full = false;
@@ -115,27 +130,29 @@ function walk(oldestFirst: Workout[], phases: Routine[], phaseOf: Map<string, nu
  * Where the rehab stands, derived from history (see `walk`): move up after STREAK good sessions in a row; drop back
  * when the latest pain-tracked workout went badly.
  */
-export function rehabState(history: Workout[], routines: Routine[], area: RehabArea = 'hamstring'): RehabState | null {
+export function rehabState(
+  history: Workout[],
+  routines: Routine[],
+  area: RehabArea = 'hamstring',
+  lookup: Lookup = getExercise,
+): RehabState | null {
   const phases = phaseRoutines(routines, area);
   if (!phases.length) return null;
   const maxPhase = phases[phases.length - 1].rehab!.phase;
   const phaseOf = new Map(phases.map((r) => [r.id, r.rehab!.phase]));
   const finished = history.filter((w) => w.finishedAt).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
-  const { phase: at, streak, full } = walk([...finished].reverse(), phases, phaseOf, maxPhase);
+  const judge = (w: Workout) => verdict(w, routines, area, lookup);
+  const { phase: at, streak, full } = walk([...finished].reverse(), phases, phaseOf, maxPhase, judge);
   let phase = at;
-  const latestTracked = finished.find(tracksPain);
-  const dropBack = !!latestTracked && verdict(latestTracked) === 'bad' && phase > phases[0].rehab!.phase;
+  const tracked = finished.filter((w) => tracksPain(rehabItems(w, routines, area, lookup)));
+  const dropBack = !!tracked.length && judge(tracked[0]) === 'bad' && phase > phases[0].rehab!.phase;
   const passed = !dropBack && streak >= STREAK;
   // the last phase is the running: the rehab in normal workouts can't finish it alone
   const done = passed && phase >= maxPhase && full;
   const ready = passed && phase < maxPhase;
   const needsFull = passed && phase >= maxPhase && !full;
   if (done) phase = maxPhase + 1;
-  const pain =
-    finished
-      .filter(tracksPain)
-      .map(verdict)
-      .find((v) => v !== 'unknown') ?? 'unknown';
+  const pain = tracked.map(judge).find((v) => v !== 'unknown') ?? 'unknown';
   const want = dropBack ? phase - 1 : ready ? phase + 1 : phase;
   const next = phases.find((r) => r.rehab!.phase === want);
   return { area, phase, maxPhase, streak, ready, needsFull, dropBack, done, pain, last: lastTimes(finished), next };
@@ -248,11 +265,18 @@ export const doseItems = (...args: Parameters<typeof rehabDose>): RoutineItem[] 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
 /**
- * The workout to ask "how is it this morning?" about: the latest finished pain-tracked workout from an
+ * The workout to ask "how is it this morning?" about: the latest finished workout with pain-tracked rehab work from an
  * earlier day (up to 2 days back) that hasn't been answered or dismissed yet.
  */
-export function morningCheck(history: Workout[], now = new Date()): Workout | undefined {
-  const latest = history.filter((w) => w.finishedAt && tracksPain(w)).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))[0];
+export function morningCheck(
+  history: Workout[],
+  routines: Routine[],
+  now = new Date(),
+  area: RehabArea = 'hamstring',
+  lookup: Lookup = getExercise,
+): Workout | undefined {
+  const tracked = (w: Workout) => !!w.finishedAt && tracksPain(rehabItems(w, routines, area, lookup));
+  const latest = history.filter(tracked).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))[0];
   if (!latest || latest.nextDayPain !== undefined) return undefined;
   const started = new Date(latest.startedAt);
   if (dayKey(started) === dayKey(now)) return undefined;

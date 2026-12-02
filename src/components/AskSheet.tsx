@@ -15,7 +15,7 @@ import {
 import { MODEL_LABELS } from '../lib/claude';
 import { doseItems, rehabState } from '../lib/rehab';
 import { describeChanges } from '../lib/routineEdit';
-import { workoutFromRoutine } from '../lib/workout';
+import { appendBlocks, workoutFromRoutine } from '../lib/workout';
 import { useStore } from '../state/store';
 import { aiMessage, useClaude } from '../state/useClaude';
 import type { Routine, RoutineBlock, RoutineItem } from '../types';
@@ -145,8 +145,10 @@ export function AskSheet({
   };
   const addToWorkout = (k: number, r: AskResult) => {
     const extra = asWorkout({ ...r, blocks: state.active ? blocksToAppend(r.blocks, state.active) : r.blocks }).blocks;
-    dispatch({ type: 'updateActive', fn: (w) => ({ ...w, blocks: [...w.blocks, ...extra] }) });
-    patch(k, { done: `Added ${extra.reduce((n, b) => n + b.items.length, 0)} exercises to the end of your workout.` });
+    dispatch({ type: 'updateActive', fn: (w) => ({ ...w, blocks: appendBlocks(w.blocks, extra) }) });
+    patch(k, {
+      done: `Added ${extra.reduce((n, b) => n + b.items.length, 0)} exercises to your workout${state.active?.blocks.at(-1)?.rehabDose ? ', before the rehab' : ''}.`,
+    });
   };
   const openNew = (r: AskResult) => {
     onClose();

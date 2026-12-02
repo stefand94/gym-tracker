@@ -1,49 +1,48 @@
 import { useEffect, useState } from 'react';
+import { readNumber, showNumber, stepNumber } from '../lib/numField';
 
-interface Props {
+interface FieldProps {
   value: number | undefined;
-  step: number;
   min?: number;
-  unit: string;
+  max?: number;
+  unit?: string;
   onChange: (v: number) => void;
   label: string;
   decimals?: boolean;
 }
 
-function fmt(v: number | undefined) {
-  if (v === undefined || Number.isNaN(v)) return '';
-  return String(Math.round(v * 100) / 100);
+/** The box you type in: it commits when you leave it, and only if the number is a new one that makes sense. */
+function NumberBox({ value, min, max, onChange, label, decimals, placeholder }: FieldProps & { placeholder?: string }) {
+  const [text, setText] = useState(showNumber(value));
+  useEffect(() => setText(showNumber(value)), [value]);
+  return (
+    <input
+      aria-label={label}
+      inputMode={decimals ? 'decimal' : 'numeric'}
+      value={text}
+      placeholder={placeholder}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={(e) => {
+        const next = readNumber(e.target.value, value, { min, max, decimals });
+        setText(showNumber(next ?? value));
+        if (next !== undefined) onChange(next);
+      }}
+      onFocus={(e) => e.target.select()}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  );
 }
 
-export function Stepper({ value, step, min = 0, unit, onChange, label, decimals }: Props) {
-  const [text, setText] = useState(fmt(value));
-  useEffect(() => setText(fmt(value)), [value]);
-
-  const commit = (raw: string) => {
-    const n = parseFloat(raw.replace(',', '.'));
-    if (Number.isNaN(n)) setText(fmt(value));
-    else onChange(Math.max(min, n));
-  };
-  const bump = (d: number) => {
-    const next = Math.max(min, Math.round(((value ?? 0) + d) * 100) / 100);
-    onChange(next);
-  };
-
+export function Stepper({ step, unit, ...field }: FieldProps & { step: number }) {
+  const { value, min, max, label, onChange } = field;
+  const bump = (by: number) => onChange(stepNumber(value, by, min, max));
   return (
     <div className="stepper">
       <button type="button" aria-label={`Decrease ${label}`} onClick={() => bump(-step)}>
         −
       </button>
       <label>
-        <input
-          aria-label={label}
-          inputMode={decimals ? 'decimal' : 'numeric'}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={(e) => commit(e.target.value)}
-          onFocus={(e) => e.target.select()}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-        />
+        <NumberBox {...field} />
         <span className="unit">{unit}</span>
       </label>
       <button type="button" aria-label={`Increase ${label}`} onClick={() => bump(step)}>
@@ -54,40 +53,10 @@ export function Stepper({ value, step, min = 0, unit, onChange, label, decimals 
 }
 
 /** A number you tap to edit (opens the number keyboard), for values that rarely change. */
-export function NumInput({
-  value,
-  min = 0,
-  unit,
-  onChange,
-  label,
-  decimals,
-}: {
-  value: number | undefined;
-  min?: number;
-  unit?: string;
-  onChange: (v: number) => void;
-  label: string;
-  decimals?: boolean;
-}) {
-  const [text, setText] = useState(fmt(value));
-  useEffect(() => setText(fmt(value)), [value]);
-  const commit = (raw: string) => {
-    const n = parseFloat(raw.replace(',', '.'));
-    if (Number.isNaN(n)) setText(fmt(value));
-    else onChange(Math.max(min, decimals ? n : Math.round(n)));
-  };
+export function NumInput({ unit, ...field }: FieldProps) {
   return (
     <label className="numin">
-      <input
-        aria-label={label}
-        inputMode={decimals ? 'decimal' : 'numeric'}
-        value={text}
-        placeholder="0"
-        onChange={(e) => setText(e.target.value)}
-        onBlur={(e) => commit(e.target.value)}
-        onFocus={(e) => e.target.select()}
-        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      />
+      <NumberBox {...field} placeholder="0" />
       {unit && <span className="unit">{unit}</span>}
     </label>
   );

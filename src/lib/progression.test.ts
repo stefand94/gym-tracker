@@ -43,6 +43,17 @@ describe('go-up nudges', () => {
     expect(goUpFrom(ex('leg-press'), sets(100, 10, 10, 10), 10, 3)).toBe(5);
   });
 
+  it('drops the go-up tag once the first weight is changed by hand, not for reps or a later set', () => {
+    const bench = ex('barbell-bench-press');
+    const history = [done([{ exerciseId: bench.id, sets: sets(60, 8, 8, 8) }])];
+    const item = makeItem(bench, history, { exerciseId: bench.id, sets: 3, reps: 8 });
+    const goUp = (set: number, p: { weight?: number; reps?: number }) =>
+      updateSetForward(wrap(item), item.id, set, p, getExercise).blocks[0].items[0].goUp;
+    expect(goUp(0, { weight: 60 })).toBeUndefined();
+    expect(goUp(0, { reps: 6 })).toBe(2.5);
+    expect(goUp(2, { weight: 60 })).toBe(2.5);
+  });
+
   it('takes help away on assisted machines, never below zero', () => {
     const a = ex('assisted-pull-up');
     expect(goUpFrom(a, sets(30, 8, 8, 8), 8, 3)).toBe(-5);

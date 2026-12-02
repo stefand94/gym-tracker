@@ -26,12 +26,12 @@ describe('rehab', () => {
   });
 
   it('verdicts follow the pain rules', () => {
-    expect(verdict(session(1, 2))).toBe('good');
-    expect(verdict(session(1, 3))).toBe('ok');
-    expect(verdict(session(1, 4))).toBe('bad');
-    expect(verdict(session(1, 1, 4))).toBe('bad'); // worse next morning
-    expect(verdict(session(1, 3, 3))).toBe('ok'); // same next morning
-    expect(verdict(session(1, undefined))).toBe('unknown');
+    expect(verdict(session(1, 2), routines)).toBe('good');
+    expect(verdict(session(1, 3), routines)).toBe('ok');
+    expect(verdict(session(1, 4), routines)).toBe('bad');
+    expect(verdict(session(1, 1, 4), routines)).toBe('bad'); // worse next morning
+    expect(verdict(session(1, 3, 3), routines)).toBe('ok'); // same next morning
+    expect(verdict(session(1, undefined), routines)).toBe('unknown');
   });
 
   it('is ready to move up after two good sessions in a row', () => {
@@ -89,10 +89,46 @@ describe('rehab', () => {
     const w = session(1, 1);
     const sameDay = new Date(new Date(w.startedAt).getTime() + 5 * 3600_000);
     const nextDay = new Date(new Date(w.startedAt).getTime() + 24 * 3600_000);
-    expect(morningCheck([w], sameDay)).toBeUndefined();
-    expect(morningCheck([w], nextDay)?.id).toBe(w.id);
-    expect(morningCheck([{ ...w, nextDayPain: null }], nextDay)).toBeUndefined();
-    expect(morningCheck([w], new Date(new Date(w.startedAt).getTime() + 5 * 86400_000))).toBeUndefined();
+    expect(morningCheck([w], routines, sameDay)).toBeUndefined();
+    expect(morningCheck([w], routines, nextDay)?.id).toBe(w.id);
+    expect(morningCheck([{ ...w, nextDayPain: null }], routines, nextDay)).toBeUndefined();
+    expect(morningCheck([w], routines, new Date(new Date(w.startedAt).getTime() + 5 * 86400_000))).toBeUndefined();
+  });
+});
+
+describe('pain that is not about the rehab', () => {
+  /** A later workout with this one exercise, its pain scored. */
+  const other = (exerciseId: string, pain: number): Workout => {
+    const start = new Date(Date.UTC(2026, 10, day++, 9));
+    let w = workoutFromRoutine({ id: 'x', name: 'X', blocks: [{ items: [{ exerciseId, trackPain: true }] }] }, [], getExercise, start);
+    w = setPain(w, w.blocks[0].items[0].id, pain);
+    return { ...w, finishedAt: start.toISOString() };
+  };
+  const nextDay = (w: Workout) => new Date(new Date(w.startedAt).getTime() + 24 * 3600_000);
+
+  it('a sore shoulder on the bench does not set the hamstring back or ask about it next morning', () => {
+    const good = [session(1, 1), session(1, 1), session(2, 1)];
+    const bench = other('barbell-bench-press', 5);
+    expect(verdict(bench, routines)).toBe('unknown');
+    expect(rehabState([...good, bench], routines)).toEqual({ ...rehabState(good, routines)!, last: expect.anything() });
+    expect(morningCheck([bench], routines, nextDay(bench))).toBeUndefined();
+  });
+
+  it('pain on anything else that works the hamstring still counts', () => {
+    const good = [session(1, 1), session(1, 1), session(2, 1)];
+    const rdl = other('romanian-deadlift', 5);
+    expect(rehabState([...good, rdl], routines)).toMatchObject({ dropBack: true, pain: 'bad' });
+    expect(morningCheck([rdl], routines, nextDay(rdl))?.id).toBe(rdl.id);
+    // a bench session after it neither hides that nor takes its place
+    const bench = other('barbell-bench-press', 1);
+    expect(rehabState([...good, rdl, bench], routines)).toMatchObject({ dropBack: true, pain: 'bad' });
+  });
+
+  it('so does every exercise of a phase session, and of the dose', () => {
+    const squat = other('goblet-squat', 5);
+    expect(verdict(squat, routines)).toBe('unknown');
+    expect(verdict({ ...squat, routineId: phase(4).id }, routines)).toBe('bad');
+    expect(verdict({ ...squat, blocks: squat.blocks.map((b) => ({ ...b, rehabDose: 'hamstring' as const })) }, routines)).toBe('bad');
   });
 });
 

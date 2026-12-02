@@ -1,5 +1,5 @@
 import type { Exercise, Lookup, NoteMessage, NoteSuggestion, Routine, Workout, WorkoutItem } from '../types';
-import { deriveStatus, setPain, setStation } from './workout';
+import { deriveStatus, setPain, setStation, tick, withoutStaleGoUp } from './workout';
 
 const mapItem = (w: Workout, itemId: string, fn: (i: WorkoutItem) => WorkoutItem): Workout => ({
   ...w,
@@ -48,6 +48,11 @@ export function removeNote<T extends Noted>(x: T, index: number): T {
     : x;
 }
 
+/** Rewords one of Stefan's messages: it moves to the end, so Claude reads it again. Empty text changes nothing. */
+export function editNote<T extends Noted>(x: T, index: number, text: string, at: string): T {
+  return clean(text) ? addNote(removeNote(x, index), text, at) : x;
+}
+
 /**
  * Claude's reply to the first `seen` messages: put right after them (so anything Stefan sent meanwhile still
  * counts as unread), with its chips merged into the waiting ones (a newer chip of the same kind replaces an older one).
@@ -61,7 +66,18 @@ export function addReply<T extends Noted>(x: T, seen: number, reply: string, sug
   return { ...withThread(x, next), noteSuggestions: [...kept, ...suggestions] };
 }
 
+/**
+ * Does a reply to the thread Claude read still fit the note as it is now? Not when a message in it was reworded or
+ * deleted meanwhile, nor when another read of it (he left the workout and came back) answered first.
+ */
+export function replyFits(read: NoteMessage[], x: Noted): boolean {
+  const now = threadOf(x);
+  return read.every((m, k) => now[k]?.text === m.text) && now[read.length]?.from !== 'claude';
+}
+
 export const addItemNote = (w: Workout, itemId: string, text: string, at: string) => mapItem(w, itemId, (i) => addNote(i, text, at));
+export const editItemNote = (w: Workout, itemId: string, index: number, text: string, at: string) =>
+  mapItem(w, itemId, (i) => editNote(i, index, text, at));
 export const removeItemNote = (w: Workout, itemId: string, index: number) => mapItem(w, itemId, (i) => removeNote(i, index));
 
 /** Stefan has written something Claude hasn't replied to yet. */
@@ -197,13 +213,15 @@ export function applySuggestion(w: Workout, itemId: string, index: number, histo
   } else if (s.kind === 'station') {
     next = setStation(next, itemId, s.station, history, lookup);
   } else if (s.kind === 'sets') {
-    next = mapItem(next, itemId, (i) =>
-      deriveStatus({
-        ...i,
-        status: i.status === 'skipped' ? 'pending' : i.status,
-        sets: s.sets.map((p, k) => ({ ...(i.sets[k] ?? i.sets[i.sets.length - 1] ?? {}), ...p, done: true })),
-      }),
-    );
+    // the chip lists every set done, so the ones after it are still to do: unticked, never thrown away
+    next = mapItem(next, itemId, (i) => {
+      const copy = tick(i.sets.at(-1) ?? { done: false }, false);
+      const sets = [
+        ...s.sets.map((p, k) => tick({ ...(i.sets[k] ?? copy), ...p }, true)),
+        ...i.sets.slice(s.sets.length).map((x) => tick(x, false)),
+      ];
+      return deriveStatus(withoutStaleGoUp(i, { ...i, status: i.status === 'skipped' ? 'pending' : i.status, sets }));
+    });
   }
   return next;
 }

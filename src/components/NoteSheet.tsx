@@ -5,9 +5,11 @@ import {
   addReply,
   applySuggestion,
   dismissSuggestion,
+  editItemNote,
   NOTE_SCHEMA,
   notePrompt,
   removeItemNote,
+  replyFits,
   swapInRoutine,
   threadOf,
   toSuggestions,
@@ -30,6 +32,7 @@ export function NoteChat({
   thread,
   placeholder,
   onSend,
+  onEdit,
   onRemove,
   onClose,
   children,
@@ -38,6 +41,7 @@ export function NoteChat({
   thread: NoteMessage[];
   placeholder: string;
   onSend: (text: string) => void;
+  onEdit: (index: number, text: string) => void;
   onRemove: (index: number) => void;
   onClose: () => void;
   /** Under the messages: Claude's status and chips. */
@@ -45,6 +49,8 @@ export function NoteChat({
 }) {
   const [text, setText] = useState('');
   const [picked, setPicked] = useState<number | null>(null);
+  /** The message being reworded. It stays in the note until the new text is sent. */
+  const [editing, setEditing] = useState<NoteMessage | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const shown = thread.map((m, k) => ({ m, k })).filter(({ m }) => m.text);
@@ -61,7 +67,11 @@ export function NoteChat({
 
   const send = () => {
     if (!text.trim()) return;
-    onSend(text);
+    // found again by its text, since a reply can land above it meanwhile
+    const at = editing ? thread.findIndex((m) => m.from === 'me' && m.text === editing.text && m.at === editing.at) : -1;
+    if (at >= 0) onEdit(at, text);
+    else onSend(text);
+    setEditing(null);
     setText('');
     setPicked(null);
     input.current?.focus();
@@ -75,7 +85,11 @@ export function NoteChat({
         {shown.map(({ m, k }) =>
           m.from === 'me' ? (
             <div key={k} className="chat-row chat-me">
-              <button type="button" className="bubble bubble-me" onClick={() => setPicked(picked === k ? null : k)}>
+              <button
+                type="button"
+                className={'bubble bubble-me' + (m === editing ? ' editing' : '')}
+                onClick={() => setPicked(picked === k ? null : k)}
+              >
                 {m.text}
               </button>
               {picked === k && (
@@ -84,7 +98,7 @@ export function NoteChat({
                     type="button"
                     className="link-btn small"
                     onClick={() => {
-                      onRemove(k);
+                      setEditing(m);
                       setText(m.text);
                       setPicked(null);
                       input.current?.focus();
@@ -97,6 +111,10 @@ export function NoteChat({
                     className="link-btn small error-text"
                     onClick={() => {
                       onRemove(k);
+                      if (m === editing) {
+                        setEditing(null);
+                        setText('');
+                      }
                       setPicked(null);
                     }}
                   >
@@ -124,6 +142,21 @@ export function NoteChat({
           send();
         }}
       >
+        {editing && (
+          <div className="composer-editing small dim">
+            <span>Editing your message</span>
+            <button
+              type="button"
+              className="link-btn small"
+              onClick={() => {
+                setEditing(null);
+                setText('');
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
         <textarea
           ref={input}
           className="input composer-input"
@@ -232,7 +265,6 @@ export function ItemNote({
 
   const read = async () => {
     const note = item.note!;
-    const seen = thread.length;
     setReading(true);
     setError(null);
     try {
@@ -248,8 +280,8 @@ export function ItemNote({
         blocks: w.blocks.map((b) => ({
           ...b,
           items: b.items.map((i) =>
-            // a message deleted meanwhile: leave it unread, so it's read again as it is now
-            i.id === item.id && threadOf(i).length >= seen ? addReply(i, seen, data.reply ?? '', suggestions, at) : i,
+            // reworded or deleted meanwhile: left unread, so it's read again as it is now
+            i.id === item.id && replyFits(thread, i) ? addReply(i, thread.length, data.reply ?? '', suggestions, at) : i,
           ),
         })),
       }));
@@ -314,6 +346,7 @@ export function ItemNote({
           thread={thread}
           placeholder="e.g. left shoulder twinged on set 3, used Upstairs 2"
           onSend={(t) => update((w) => addItemNote(w, item.id, t, new Date().toISOString()))}
+          onEdit={(k, t) => update((w) => editItemNote(w, item.id, k, t, new Date().toISOString()))}
           onRemove={(k) => update((w) => removeItemNote(w, item.id, k))}
           onClose={() => onOpen(false)}
         >

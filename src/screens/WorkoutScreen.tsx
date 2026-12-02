@@ -7,6 +7,7 @@ import { HoldWatcher } from '../components/HoldTimer';
 import { IconGrip, IconPlus } from '../components/Icons';
 import { RestBar, TimerButton } from '../components/RestBar';
 import { ConfirmSheet } from '../components/Sheet';
+import { FinishSheet } from '../components/workout/FinishSheet';
 import { useFollowWorkout } from '../components/workout/useFollowWorkout';
 import { useLiftBlocks } from '../components/workout/useLiftBlocks';
 import { UndoProvider, useUndoable } from '../components/workout/useUndo';
@@ -15,12 +16,12 @@ import { getExercise } from '../data/library';
 import { workoutLoad } from '../lib/muscleLoad';
 import { routineFromWorkout } from '../lib/routineEdit';
 import { useWakeLock } from '../lib/useWakeLock';
-import { addExercise, blockComplete, currentBlockIndex, moveBlock, workoutProgress } from '../lib/workout';
+import { addExercise, blockComplete, currentBlockIndex, missingPain, moveBlock, workoutProgress } from '../lib/workout';
 import { useStore } from '../state/store';
 import { ClaudeButton } from '../components/ClaudeButton';
 import { NoteChat, WorkoutNoteCard } from '../components/NoteSheet';
-import { addNote, removeNote, threadOf } from '../lib/notes';
-import type { Workout } from '../types';
+import { addNote, editNote, removeNote, threadOf } from '../lib/notes';
+import type { Exercise, Workout } from '../types';
 
 function Elapsed({ startedAt }: { startedAt: string }) {
   const [now, setNow] = useState(Date.now());
@@ -95,7 +96,17 @@ function WorkoutView() {
     dispatch({ type: 'discard' });
     nav('/');
   };
-  const finish = () => (prog.done > 0 && left === 0 ? doFinish() : setAsk('finish'));
+  const finish = () => (prog.done > 0 && left === 0 && !missingPain(w).length ? doFinish() : setAsk('finish'));
+
+  /** Adds an exercise and shows where it landed (before the rehab dose, if there is one). */
+  const add = (ex: Exercise) => {
+    const known = new Set(w.blocks.map((b) => b.id));
+    update((x) => addExercise(x, ex, state.history));
+    setTimeout(() => {
+      const fresh = [...(listRef.current?.querySelectorAll('.wo-block') ?? [])].find((el) => !known.has(el.id.slice('blk-'.length)));
+      fresh?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 50);
+  };
 
   const toggle = (id: string, open: boolean) => setOverride((o) => ({ ...o, [id]: !open }));
   let shownNextLabel = false;
@@ -215,9 +226,8 @@ function WorkoutView() {
         <ExercisePicker
           onClose={() => setPicking(false)}
           onPick={(ex) => {
-            update((x) => addExercise(x, ex, state.history));
+            add(ex);
             setPicking(false);
-            setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 50);
           }}
           onCreate={(name) => {
             setPicking(false);
@@ -231,9 +241,8 @@ function WorkoutView() {
           saveLabel="Save & add to workout"
           onClose={() => setCreating(null)}
           onSaved={(ex) => {
-            update((x) => addExercise(x, ex, state.history));
+            add(ex);
             setCreating(null);
-            setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 50);
           }}
         />
       )}
@@ -244,6 +253,7 @@ function WorkoutView() {
           thread={threadOf(w)}
           placeholder="How's it going? Energy, sleep, anything that hurt…"
           onSend={(t) => update((x) => addNote(x, t, new Date().toISOString()))}
+          onEdit={(k, t) => update((x) => editNote(x, k, t, new Date().toISOString()))}
           onRemove={(k) => update((x) => removeNote(x, k))}
           onClose={() => setNoting(false)}
         />
@@ -260,13 +270,7 @@ function WorkoutView() {
             onClose={() => setAsk(null)}
           />
         ) : (
-          <ConfirmSheet
-            title="Finish workout?"
-            body={`${left} set${left === 1 ? '' : 's'} not ticked will be left out.`}
-            confirmLabel="Finish and save"
-            onConfirm={doFinish}
-            onClose={() => setAsk(null)}
-          />
+          <FinishSheet w={w} update={update} onFinish={doFinish} onClose={() => setAsk(null)} />
         ))}
       {ask === 'discard' && (
         <ConfirmSheet

@@ -1,6 +1,6 @@
 /** Read-only questions about where a workout stands. */
 
-import type { Workout, WorkoutBlock } from '../../types';
+import type { Workout, WorkoutBlock, WorkoutItem } from '../../types';
 
 export function blockComplete(block: WorkoutBlock): boolean {
   return block.items.every((i) => i.status !== 'pending');
@@ -21,6 +21,13 @@ export function restsAfter(w: Workout, itemId: string, setIndex: number): boolea
   const block = w.blocks.find((b) => b.items.some((i) => i.id === itemId));
   if (!block || !block.superset) return true;
   return roundComplete(block, setIndex);
+}
+
+/** Pain-tracked exercises that were done but have no score yet: without one, rehab work doesn't count. */
+export function missingPain(w: Workout): WorkoutItem[] {
+  return w.blocks
+    .flatMap((b) => b.items)
+    .filter((i) => i.trackPain && i.pain === undefined && i.status !== 'skipped' && i.sets.some((s) => s.done));
 }
 
 export function workoutProgress(w: Workout): { done: number; total: number } {

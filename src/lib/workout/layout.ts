@@ -78,6 +78,13 @@ export function moveInWorkout(w: Workout, ids: string[], target: DropTarget): Wo
   return blocks === w.blocks ? w : { ...w, blocks };
 }
 
+/** Add blocks at the end, but before the rehab dose that ends the workout (an added dose goes last). */
+export function appendBlocks<B extends { rehabDose?: string }>(blocks: B[], extra: B[]): B[] {
+  let end = blocks.length;
+  while (end > 0 && blocks[end - 1].rehabDose) end--;
+  return [...blocks.slice(0, end), ...extra.filter((b) => !b.rehabDose), ...blocks.slice(end), ...extra.filter((b) => b.rehabDose)];
+}
+
 /** Move the block at `from` so it ends up at index `to`. */
 export function moveBlock<B>(blocks: B[], from: number, to: number): B[] {
   if (from === to || from < 0 || from >= blocks.length) return blocks;

@@ -27,6 +27,13 @@ describe('a workout from start to end', () => {
     expect(ops(s)).toEqual(['put w']);
   });
 
+  it('finish leaves no ticks on a skipped exercise', () => {
+    const item = { id: 'i', exerciseId: 'plank', status: 'skipped' as const, sets: [{ seconds: 45, done: true, at: NOW }] };
+    const active: Workout = { ...workout('w'), blocks: [{ id: 'b', superset: false, items: [item] }] };
+    const s = reducer(state({ active }), { type: 'finish', now: NOW });
+    expect(s.history[0].blocks[0].items[0].sets).toEqual([{ seconds: 45, done: false }]);
+  });
+
   it('discard drops it without a trace', () => {
     const s = reducer(state({ active: workout('w'), rest, hold }), { type: 'discard' });
     expect([s.active, s.rest, s.hold]).toEqual([null, null, null]);

@@ -8,9 +8,19 @@ _Last updated 2026-12-02._
 
 ## State
 
+- **v1.9 is deployed** (2026-12-02; check `git log` and `gh run list`): the workout screen and rehab pain bugs, findings 5 to
+  11 and 13 to 16 of `docs/code-review.md`. Checked in the browser at 402×874 with made-up data, not on his phone.
+  - Rehab counts pain only from phase sessions, the dose, and exercises that work the hamstring (`rehabItems` in `lib/rehab.ts`).
+  - Finish asks for missing pain scores (`missingPain`, `FinishSheet`), also when every set is ticked.
+  - Number boxes (`lib/numField.ts`): tapping in and out changes nothing; over 500 kg is refused.
+  - Added exercises go before the rehab dose (`appendBlocks`) and the page scrolls to them.
+  - Note › Edit keeps the message until the new text is sent. Claude's reply lands once, and not on changed words (`replyFits`).
+  - Skip keeps the ticks until Finish; Replace keeps pain tracking; a note chip never removes sets; the go-up tag goes when
+    the first set's weight changes; a long title ends in "…".
+  - Not done: browser tests (Playwright). They need a new dependency and browser downloads, so ask him first.
 - **v1.8 is deployed** (2026-12-02): the safety fixes, findings 1 to 4 of
-  `docs/code-review.md` (25 findings, the test audit, ideas, a suggested order). Findings 5 to 25 are open; next in that
-  order are the workout screen and rehab pain bugs. v1.7 itself still has the old update behaviour, so **tell him to close
+  `docs/code-review.md` (25 findings, the test audit, ideas, a suggested order). Open now: 12, 17 to 25 and the polish list
+  (v2.0 in that order). v1.7 itself still has the old update behaviour, so **tell him to close
   and reopen the app fully (twice if needed) to get v1.8**; after that Home offers "Update".
   - Bad data (`lib/valid.ts`): imports, repo files and the save are checked; what can't be read is left out and reported.
   - `persist.ts`: a last working copy (`gym-tracker:backup`, written after a good start) and the raw damaged save
@@ -33,7 +43,7 @@ _Last updated 2026-12-02._
   trains the same things over and over: v1.5 is the answer to that. **Ask him how v1.5's variety feels.**
 - **Version label:** `APP_VERSION` in `src/version.ts` shows at the top right of every screen and in Settings. Bump it
   by 0.1 for each change set Stefan gets (0.9 → 1.0 → 1.1), so he can tell which one his phone is running.
-- `npm run check` passes: types, ESLint, Prettier and 241 tests. `npm run build` passes too (the warning that the
+- `npm run check` passes: types, ESLint, Prettier and 256 tests. `npm run build` passes too (the warning that the
   main chunk is over 500 kB is expected).
 - Stefan uses the app on his phone as an installed PWA, often while driving this session over Remote Control. Keep
   replies short and plain, and ask one clear question when something is his call.

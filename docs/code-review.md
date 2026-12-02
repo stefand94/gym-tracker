@@ -1,7 +1,8 @@
 # Code review, v1.7 (2026-12-02)
 
 A read-only review of the whole app: code, tests, release pipeline, and ideas. Findings 1 to 4 were fixed in v1.8, with
-tests (1 to 3 in section 5's list); the rest is open.
+tests (1 to 3 in section 5's list), and 5 to 11 and 13 to 16 in v1.9, each with a test except 10 (one line of CSS). Open: 12,
+17 to 25, the polish list and the browser tests.
 
 **How it was done.** Read the code looking for ways to break it, then tried to prove each suspicion: scratch tests for
 logic, the dev server at 402×874 with made-up data for the UI, and two real production builds for updates. Suspicions
@@ -66,6 +67,7 @@ All proven in the browser unless marked.
   is a lot of blank space round the figures.
 - Cards: the fold chevron sits about 7 px higher than ⋯. Long names wrap early because of the mini body map.
 - Up-next badges mix numbers and letters (1, 2, C, 4), while Home shows 3.
+- In a superset, an exercise's note box runs to the card's right edge (`.note-box` has no right margin).
 - ⋯ menu: only "Superset with…" has an icon, so its text doesn't line up with the rest.
 - Routine editor: A1/A2 and the Superset pill sit tight against the blue edge, "+ Station" is oddly indented, and
   kg wraps to a row of its own.
@@ -162,7 +164,7 @@ Health needs a Shortcuts workaround, because a web app can't reach it.
 ## 7. Suggested order
 
 1. **Safety (v1.8):** 1, 2, 3, 4, with tests 1 to 3 above.
-2. **Workout screen and rehab (v1.9):** 5 to 11, 13 to 16, with the browser tests.
+2. **Workout screen and rehab (v1.9, done):** 5 to 11, 13 to 16. The browser tests that were to come with it are still open.
 3. **The rest of the UI (v2.0):** 12, 17 to 25 and the polish list.
 4. **Then one idea at a time**, starting with 1 or 2 in section 6.
 

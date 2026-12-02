@@ -88,9 +88,22 @@
 
 .composer {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
   margin-top: auto;
+}
+
+/* a line of its own above the box */
+.composer-editing {
+  flex: 0 0 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.bubble.editing {
+  opacity: 0.5;
 }
 
 .composer-input {

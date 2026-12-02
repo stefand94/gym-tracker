@@ -4,6 +4,7 @@ import type { EItem } from '../lib/routineBlocks';
 import { lastPerformance } from '../lib/prefill';
 import { useStore } from '../state/store';
 import type { RoutineItem } from '../types';
+import { MAX_SECONDS, MAX_WEIGHT } from '../lib/numField';
 import { HowToSheet } from './HowToSheet';
 import { IconClose, IconInfo } from './Icons';
 import { usesStations } from './StationSheet';
@@ -77,6 +78,7 @@ export function RoutineItemEditor({
           <Stepper
             value={count}
             step={timed ? 5 : 1}
+            max={timed ? MAX_SECONDS : undefined}
             min={1}
             unit=""
             label={`${ex.name} ${timed ? 'seconds' : 'reps'}`}
@@ -89,6 +91,7 @@ export function RoutineItemEditor({
             <Stepper
               value={weight}
               step={ex.type === 'machine' ? 5 : 2.5}
+              max={MAX_WEIGHT}
               unit=""
               decimals
               label={`${ex.name} weight`}

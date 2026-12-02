@@ -44,7 +44,7 @@ function SupersetPicker({ ex, item, onClose }: { ex: Exercise; item: WorkoutItem
         onPick={(next) =>
           pick(`Superset ${ex.name} with ${next.name}`, (x) => {
             const added = addExercise(x, next, state.history);
-            const fresh = added.blocks[added.blocks.length - 1];
+            const fresh = added.blocks.find((b) => !x.blocks.includes(b))!;
             return supersetWith(added, item.id, fresh.id);
           })
         }
