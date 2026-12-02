@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useReducer, type ReactNode } from 'react';
 import { setCustomExercises } from '../data/library';
-import { load, save } from './persist';
+import { keepBackup, load, save } from './persist';
 import { reducer } from './reducer';
 import type { Action, State } from './types';
 
@@ -22,7 +22,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, load);
   // Keep getExercise() aware of custom exercises before anything below renders.
   setCustomExercises(state.customExercises);
-  useEffect(() => save(state), [state]);
+  // Runs only when the first render went well, so the copy is one the app can start from. Before the first save below.
+  useEffect(() => keepBackup(), []);
+  const { saveNotice } = state;
+  useEffect(() => {
+    const full = saveNotice?.kind === 'full';
+    if (save(state) === full) dispatch({ type: 'saveNotice', notice: full ? undefined : { kind: 'full' } });
+  }, [state, saveNotice]);
   return <StoreContext.Provider value={{ state, dispatch }}>{children}</StoreContext.Provider>;
 }
 

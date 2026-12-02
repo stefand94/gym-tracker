@@ -5,7 +5,9 @@ import { ClaudeButton } from '../components/ClaudeButton';
 import { CheckInCard } from '../components/CheckInCard';
 import { IconMore, IconPlus, IconSettings } from '../components/Icons';
 import { PainStrip } from '../components/PainStrip';
+import { SaveAlert } from '../components/SaveAlert';
 import { SyncAlert } from '../components/SyncAlert';
+import { UpdateAlert } from '../components/UpdateAlert';
 import { TodayCard } from '../components/TodayCard';
 import { useStartWorkout } from '../components/useStartWorkout';
 import { ConfirmSheet, Sheet } from '../components/Sheet';
@@ -74,6 +76,8 @@ export function Home() {
           </Link>
         </div>
       </div>
+      <UpdateAlert />
+      <SaveAlert />
       <SyncAlert />
 
       {active && prog && (

@@ -178,6 +178,10 @@ Bump `APP_VERSION` in `src/version.ts` by 0.1 for each change set (0.9 → 1.0 �
   `src/components/useStartWorkout.tsx` (start, asking first when a workout is in progress): shared by Home and Target.
   `LearnedSettings.tsx` is the "What I've learned" list.
 - `src/components/SyncAlert.tsx`: Home's sync warning, shown only when something is wrong.
+- `src/state/persist.ts`: saves, the last working copy and what happens to a damaged save (`saveNotice`, shown by
+  `SaveAlert`). `src/lib/valid.ts` checks anything from outside the app (imports, repo files, the save): a new field the
+  code relies on gets a check there. `ErrorBoundary.tsx` shows instead of a blank page when a screen crashes.
+- `src/state/useAppUpdate.ts`: a new release waits until he taps Update on Home (`UpdateAlert`) or fully closes the app.
 - `src/lib/merge.ts`: every merge — versioned lists, keyed maps, and `merge3` for workouts edited on both sides.
 
 ## Reading Stefan's history

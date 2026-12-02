@@ -17,7 +17,13 @@ export function useDaySaved<T extends object>(key: string, fresh: () => T): [T, 
     }
     return { day, value: fresh() };
   });
-  useEffect(() => localStorage.setItem(key, JSON.stringify({ ...saved.value, day: saved.day })), [key, saved]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify({ ...saved.value, day: saved.day }));
+    } catch {
+      // storage full: the plan lasts until he leaves the screen
+    }
+  }, [key, saved]);
   useEffect(() => {
     const wake = () => {
       if (!document.hidden) setSaved((s) => (s.day === today() ? s : { day: today(), value: fresh() }));

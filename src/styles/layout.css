@@ -163,3 +163,15 @@
 .back-btn:active {
   opacity: 0.55;
 }
+
+/* a screen that crashed (ErrorBoundary) */
+.crash {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 24px 0;
+}
+
+.crash-detail {
+  overflow-wrap: anywhere;
+}

@@ -1,6 +1,7 @@
 import type { Exercise, PlanPref, Routine, Workout } from '../types';
 import type { QueueOp, RemoteData, SyncSettings, VideoPin } from '../state/store';
 import { merge3, mergeForPush, mergeKeyed } from './merge';
+import { isExercise, isKeyed, isRoutine, isWorkout } from './valid';
 
 const API = 'https://api.github.com';
 
@@ -43,6 +44,9 @@ function toBase64(str: string): string {
   return btoa(bin);
 }
 
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** GitHub said no, or (status 0) couldn't be reached. */
 class GitHubError extends Error {
   constructor(
     public status: number,
@@ -62,6 +66,8 @@ async function gh(s: SyncSettings, path: string, init: RequestInit = {}, accept 
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
     },
     cache: 'no-store',
+  }).catch((e) => {
+    throw new GitHubError(0, errorText(e));
   });
   if (!res.ok) {
     let msg = res.statusText;
@@ -102,6 +108,9 @@ async function putJson(s: SyncSettings, path: string, data: unknown, message: st
     return undefined;
   }
 }
+
+/** No connection, or the token or rate limit: every other file would fail the same way, so the sync stops. */
+const stopsAll = (e: unknown) => e instanceof GitHubError && [0, 401, 403, 429].includes(e.status);
 
 const isConflict = (e: unknown) => e instanceof GitHubError && (e.status === 409 || e.status === 422);
 
@@ -184,42 +193,53 @@ async function raw<T>(s: SyncSettings, path: string): Promise<T> {
   return res.json();
 }
 
-export interface PullResult {
+interface PullResult {
   workouts: Workout[];
   remote: RemoteData;
+  /** What went wrong; the files that did arrive are still used. */
+  error?: string;
 }
+
+const isExerciseList = (x: unknown): x is Exercise[] => Array.isArray(x) && x.every(isExercise);
 
 /**
  * Download every workout whose id isn't in `known` or whose file changed in the repo since we last pulled it
  * (e.g. Claude fixed a label), plus each routine file and custom.json whose sha differs from the one we last pulled.
+ * Files in `skip` (a push of ours just failed there) wait for the next sync, so their sha isn't taken as seen. A file
+ * that can't be read is left out and reported; its sha isn't kept either, so it comes in once it's fixed.
  */
-async function pullAll(s: SyncSettings, known: Set<string>, shas: Record<string, string>): Promise<PullResult> {
-  const empty: PullResult = { workouts: [], remote: { routines: [], shas: {} } };
+async function pullAll(s: SyncSettings, known: Set<string>, shas: Record<string, string>, skip: Set<string>): Promise<PullResult> {
+  const out: PullResult = { workouts: [], remote: { routines: [], shas: {} } };
   let tree: { path: string; type: string; sha: string }[];
   try {
     const res = await gh(s, `/git/trees/${s.branch}?recursive=1`);
     tree = (await res.json()).tree;
   } catch (e) {
     // Empty repo / branch missing: nothing to pull yet.
-    if (e instanceof GitHubError && (e.status === 404 || e.status === 409)) return empty;
-    throw e;
+    if (e instanceof GitHubError && (e.status === 404 || e.status === 409)) return out;
+    return { ...out, error: errorText(e) };
   }
-  const blobs = tree.filter((t) => t.type === 'blob');
-  const out = empty;
-  for (const t of blobs) {
+  for (const t of tree) {
+    if (t.type !== 'blob' || skip.has(t.path)) continue;
     const id = idFromPath(t.path);
-    if (!id || (known.has(id) && shas[t.path] === t.sha)) continue;
-    out.workouts.push(await raw<Workout>(s, t.path));
-    out.remote.shas[t.path] = t.sha;
-  }
-  for (const t of blobs) {
-    if (shas[t.path] === t.sha) continue;
-    if (routineIdFromPath(t.path)) out.remote.routines.push(await raw<Routine>(s, t.path));
-    else if (t.path === CUSTOM_PATH) out.remote.customExercises = await raw<Exercise[]>(s, t.path);
-    else if (t.path === VIDEOS_PATH) out.remote.videos = await raw<Record<string, VideoPin>>(s, t.path);
-    else if (t.path === PLAN_PREFS_PATH) out.remote.planPrefs = await raw<Record<string, PlanPref>>(s, t.path);
-    else continue;
-    out.remote.shas[t.path] = t.sha;
+    if (shas[t.path] === t.sha && (!id || known.has(id))) continue;
+    const get = async <T>(ok: (x: unknown) => x is T): Promise<T> => {
+      const data = await raw<unknown>(s, t.path);
+      if (!ok(data)) throw new Error('not in the expected shape');
+      return data;
+    };
+    try {
+      if (id) out.workouts.push(await get(isWorkout));
+      else if (routineIdFromPath(t.path)) out.remote.routines.push(await get(isRoutine));
+      else if (t.path === CUSTOM_PATH) out.remote.customExercises = await get(isExerciseList);
+      else if (t.path === VIDEOS_PATH) out.remote.videos = (await get(isKeyed)) as unknown as Record<string, VideoPin>;
+      else if (t.path === PLAN_PREFS_PATH) out.remote.planPrefs = (await get(isKeyed)) as unknown as Record<string, PlanPref>;
+      else continue;
+      out.remote.shas[t.path] = t.sha;
+    } catch (e) {
+      out.error ??= `Couldn't read ${t.path}: ${errorText(e)}`;
+      if (stopsAll(e)) break;
+    }
   }
   return out;
 }
@@ -253,6 +273,21 @@ export interface RunResult {
   error?: string;
 }
 
+/** The file an op writes. */
+function opPath(op: QueueOp, history: Workout[]): string | undefined {
+  if (op.op === 'delete') return op.path;
+  if (op.kind === 'routine') return routinePath(op.id);
+  if (op.kind === 'customExercises') return CUSTOM_PATH;
+  if (op.kind === 'videos') return VIDEOS_PATH;
+  if (op.kind === 'planPrefs') return PLAN_PREFS_PATH;
+  const w = history.find((h) => h.id === op.id);
+  return w && workoutPath(w);
+}
+
+/**
+ * Push the queue, then pull. An op that fails stays in the queue and is reported while the rest goes on; only a problem
+ * every file would have (`stopsAll`) ends the sync.
+ */
 export async function runSync(s: SyncSettings, input: SyncInput): Promise<RunResult> {
   const { queue, history, routines, customExercises, remoteShas, videos = {}, planPrefs = {} } = input;
   const completed: QueueOp[] = [];
@@ -260,37 +295,41 @@ export async function runSync(s: SyncSettings, input: SyncInput): Promise<RunRes
   // shas of what we pushed, so the pull below doesn't download our own copies again
   const pushed: Record<string, string> = {};
   const record = (path: string, sha?: string) => sha && (pushed[path] = sha);
-  try {
-    for (const op of queue) {
-      const kind = op.kind ?? 'workout';
-      if (op.op === 'delete') await deleteWorkout(s, op.path);
-      else if (kind === 'workout') {
-        const w = history.find((h) => h.id === op.id);
-        if (w) {
-          const path = workoutPath(w);
-          const { sha, saved } = await putWorkout(s, w, pushed[path] ?? remoteShas[path]);
-          record(path, sha);
-          if (saved !== w) merged.push(saved);
-        }
-      } else if (kind === 'routine') {
-        const r = routines.find((x) => x.id === op.id);
-        if (r) record(routinePath(r.id), await putRoutine(s, r));
-      } else if (kind === 'videos') {
-        await putVideos(s, videos);
-      } else if (kind === 'planPrefs') {
-        await putPlanPrefs(s, planPrefs);
-      } else {
-        await putCustomExercises(s, customExercises);
-      }
+  const failed = new Set<string>();
+  let error: string | undefined;
+
+  const push = async (op: QueueOp) => {
+    const kind = op.kind ?? 'workout';
+    if (op.op === 'delete') await deleteWorkout(s, op.path);
+    else if (kind === 'workout') {
+      const w = history.find((h) => h.id === op.id);
+      if (!w) return;
+      const path = workoutPath(w);
+      const { sha, saved } = await putWorkout(s, w, pushed[path] ?? remoteShas[path]);
+      record(path, sha);
+      if (saved !== w) merged.push(saved);
+    } else if (kind === 'routine') {
+      const r = routines.find((x) => x.id === op.id);
+      if (r) record(routinePath(r.id), await putRoutine(s, r));
+    } else if (kind === 'videos') await putVideos(s, videos);
+    else if (kind === 'planPrefs') await putPlanPrefs(s, planPrefs);
+    else await putCustomExercises(s, customExercises);
+  };
+
+  for (const op of queue) {
+    try {
+      await push(op);
       completed.push(op);
+    } catch (e) {
+      error ??= errorText(e);
+      if (stopsAll(e)) return { completed, pulled: merged, remote: { routines: [], shas: pushed }, error };
+      const path = opPath(op, history);
+      if (path) failed.add(path);
     }
-    const known = new Set(history.map((w) => w.id));
-    for (const op of queue) if (op.op === 'delete') known.add(op.id);
-    const { workouts, remote } = await pullAll(s, known, { ...remoteShas, ...pushed });
-    const pulled = [...merged.filter((m) => !workouts.some((w) => w.id === m.id)), ...workouts];
-    return { completed, pulled, remote: { ...remote, shas: { ...pushed, ...remote.shas } } };
-  } catch (e) {
-    const error = e instanceof Error ? e.message : String(e);
-    return { completed, pulled: merged, remote: { routines: [], shas: pushed }, error };
   }
+  const known = new Set(history.map((w) => w.id));
+  for (const op of queue) if (op.op === 'delete') known.add(op.id);
+  const { workouts, remote, error: pullError } = await pullAll(s, known, { ...remoteShas, ...pushed }, failed);
+  const pulled = [...merged.filter((m) => !workouts.some((w) => w.id === m.id)), ...workouts];
+  return { completed, pulled, remote: { ...remote, shas: { ...pushed, ...remote.shas } }, error: error ?? pullError };
 }

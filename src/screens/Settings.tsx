@@ -7,9 +7,11 @@ import { MUSCLE_LABELS } from '../data/muscles';
 import { exerciseMap } from '../lib/muscleLoad';
 import { fmtDate } from '../lib/format';
 import { checkKey, MODEL_LABELS, type ModelKey } from '../lib/claude';
+import { downloadJson } from '../lib/download';
 import { testConnection } from '../lib/sync';
+import { isWorkout } from '../lib/valid';
 import { useStore } from '../state/store';
-import type { Exercise, Workout } from '../types';
+import type { Exercise } from '../types';
 import { APP_VERSION } from '../version';
 
 export function Settings({ syncNow }: { syncNow: () => void }) {
@@ -43,38 +45,26 @@ export function Settings({ syncNow }: { syncNow: () => void }) {
   };
 
   const exportJson = () => {
-    const blob = new Blob(
-      [
-        JSON.stringify(
-          {
-            exportedAt: new Date().toISOString(),
-            history: state.history,
-            routines: state.routines,
-            customExercises: state.customExercises,
-            planPrefs: state.planPrefs,
-          },
-          null,
-          2,
-        ),
-      ],
-      {
-        type: 'application/json',
-      },
-    );
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `gym-tracker-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadJson('gym-tracker-backup', {
+      exportedAt: new Date().toISOString(),
+      history: state.history,
+      routines: state.routines,
+      customExercises: state.customExercises,
+      planPrefs: state.planPrefs,
+    });
   };
 
   const importJson = async (file: File) => {
     try {
       const data = JSON.parse(await file.text());
-      const history: Workout[] = Array.isArray(data) ? data : data.history;
+      const history: unknown = Array.isArray(data) ? data : data?.history;
       if (!Array.isArray(history)) throw new Error('No workouts found in file');
-      dispatch({ type: 'restore', history });
-      setImported({ ok: true, msg: `Imported ${history.length} workouts (duplicates skipped).` });
+      const good = history.filter(isWorkout);
+      const bad = history.length - good.length;
+      if (!good.length && bad) throw new Error('none of its workouts can be read');
+      dispatch({ type: 'restore', history: good });
+      const left = bad ? ` ${bad} couldn't be read and ${bad === 1 ? 'was' : 'were'} left out.` : '';
+      setImported({ ok: true, msg: `Imported ${good.length} workouts (duplicates skipped).${left}` });
     } catch (e) {
       setImported({ ok: false, msg: `Import failed: ${e instanceof Error ? e.message : e}` });
     }

@@ -8,7 +8,18 @@ _Last updated 2026-12-02._
 
 ## State
 
-- **v1.7 is deployed** (2026-12-02): one plan per day, swaps, learning, the Target tab. See below.
+- **v1.8 is deployed** (2026-12-02): the safety fixes, findings 1 to 4 of
+  `docs/code-review.md` (25 findings, the test audit, ideas, a suggested order). Findings 5 to 25 are open; next in that
+  order are the workout screen and rehab pain bugs. v1.7 itself still has the old update behaviour, so **tell him to close
+  and reopen the app fully (twice if needed) to get v1.8**; after that Home offers "Update".
+  - Bad data (`lib/valid.ts`): imports, repo files and the save are checked; what can't be read is left out and reported.
+  - `persist.ts`: a last working copy (`gym-tracker:backup`, written after a good start) and the raw damaged save
+    (`gym-tracker:damaged`). `SaveAlert` on Home tells him. `ErrorBoundary` round each screen and round the app.
+  - Sync: one refused file no longer blocks the rest; only no connection, 401, 403 and 429 end it. What's finished during
+    a sync is pushed right after it.
+  - Updates: `registerType: 'prompt'`, `useAppUpdate.ts`, `UpdateAlert` on Home. Tried with two real builds in the browser.
+  - **Not tried on his phone or with a real sync.** The error screen has no automated test (no DOM tests here).
+- **v1.7 was deployed before it** (2026-12-02): one plan per day, swaps, learning, the Target tab. See below.
 - **v1.6 was deployed before it** (2026-12-02): his exercise dislikes and kit limits in the planning. Check `git log` and `gh run list`.
 - **v1.5 was deployed before it** (`354a382`, 2026-12-02): higher targets, more variety, rehab doses count, learned pace.
 - **v1.4 is deployed** (`fb480b1`, 2026-12-02): phase 2 and 3 rehab work in the daily workout. See below.
@@ -22,7 +33,7 @@ _Last updated 2026-12-02._
   trains the same things over and over: v1.5 is the answer to that. **Ask him how v1.5's variety feels.**
 - **Version label:** `APP_VERSION` in `src/version.ts` shows at the top right of every screen and in Settings. Bump it
   by 0.1 for each change set Stefan gets (0.9 → 1.0 → 1.1), so he can tell which one his phone is running.
-- `npm run check` passes: types, ESLint, Prettier and 216 tests. `npm run build` passes too (the warning that the
+- `npm run check` passes: types, ESLint, Prettier and 241 tests. `npm run build` passes too (the warning that the
   main chunk is over 500 kB is expected).
 - Stefan uses the app on his phone as an installed PWA, often while driving this session over Remote Control. Keep
   replies short and plain, and ask one clear question when something is his call.

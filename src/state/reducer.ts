@@ -1,5 +1,6 @@
 import { costUsd } from '../lib/claude';
 import { mergeKeyed, mergeVersioned } from '../lib/merge';
+import { isWorkout } from '../lib/valid';
 import type { Exercise, Workout } from '../types';
 import { emptySpent } from './persist';
 import { CUSTOM_ID, enqueue, isPending, kindOf, sameOp, sameTarget, PLAN_PREFS_ID, VIDEOS_ID } from './queue';
@@ -103,7 +104,7 @@ export function reducer(state: State, action: Action): State {
       return state.hold ? { ...state, hold: null } : state;
     case 'restore': {
       const known = new Set(state.history.map((w) => w.id));
-      const fresh = action.history.filter((w) => w.finishedAt && !known.has(w.id));
+      const fresh = action.history.filter((w) => isWorkout(w) && w.finishedAt && !known.has(w.id));
       let queue = state.sync.queue;
       for (const w of fresh) queue = enqueue(queue, { op: 'put', id: w.id });
       return { ...state, history: [...state.history, ...fresh], sync: { ...state.sync, queue } };
@@ -177,6 +178,8 @@ export function reducer(state: State, action: Action): State {
         planPrefs: { ...state.planPrefs, [action.key]: { plan: action.plan, updatedAt: action.now } },
         sync: { ...state.sync, queue: enqueue(state.sync.queue, { op: 'put', kind: 'planPrefs', id: PLAN_PREFS_ID }) },
       };
+    case 'saveNotice':
+      return { ...state, saveNotice: action.notice };
     case 'videoPin':
       return {
         ...state,

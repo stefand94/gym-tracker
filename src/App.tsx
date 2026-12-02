@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { IconBody, IconChart, IconDumbbell, IconHistory, IconHome, IconTarget } from './components/Icons';
 import { Body } from './screens/Body';
 import { HistoryDetail, HistoryList } from './screens/History';
@@ -52,20 +53,22 @@ export function App() {
       <div className="status-strip" aria-hidden />
       <span className="app-version">v{APP_VERSION}</span>
       <main className="app">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/workout" element={<WorkoutScreen />} />
-          <Route path="/target" element={<Target />} />
-          <Route path="/body" element={<Body />} />
-          <Route path="/progress" element={<Progress />} />
-          <Route path="/progress/:id" element={<Progress />} />
-          <Route path="/history" element={<HistoryList />} />
-          <Route path="/history/:id" element={<HistoryDetail />} />
-          <Route path="/settings" element={<Settings syncNow={sync} />} />
-          <Route path="/routines/new" element={<RoutineEditor key="new" />} />
-          <Route path="/routines/:id" element={<RoutineEditor />} />
-          <Route path="*" element={<Home />} />
-        </Routes>
+        <ErrorBoundary resetKey={pathname}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/workout" element={<WorkoutScreen />} />
+            <Route path="/target" element={<Target />} />
+            <Route path="/body" element={<Body />} />
+            <Route path="/progress" element={<Progress />} />
+            <Route path="/progress/:id" element={<Progress />} />
+            <Route path="/history" element={<HistoryList />} />
+            <Route path="/history/:id" element={<HistoryDetail />} />
+            <Route path="/settings" element={<Settings syncNow={sync} />} />
+            <Route path="/routines/new" element={<RoutineEditor key="new" />} />
+            <Route path="/routines/:id" element={<RoutineEditor />} />
+            <Route path="*" element={<Home />} />
+          </Routes>
+        </ErrorBoundary>
       </main>
       <Nav />
     </>

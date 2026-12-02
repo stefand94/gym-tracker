@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Workout } from '../types';
+import type { QueueOp, SyncKind } from '../state/store';
+import type { Exercise, Routine, Workout } from '../types';
 import { merge3 } from './merge';
-import { runSync, workoutPath } from './sync';
+import { runSync, workoutPath, type SyncInput } from './sync';
 
 describe('merge3', () => {
   it('keeps changes from both sides, ours winning where both changed the same field', () => {
@@ -40,6 +41,8 @@ describe('merge3', () => {
 function fakeRepo() {
   const files = new Map<string, { sha: string; text: string }>();
   const blobs = new Map<string, string>();
+  /** e.g. 'PUT routines/a.json' → the status it's refused with */
+  const failing = new Map<string, number>();
   let n = 0;
   const write = (path: string, data: unknown) => {
     const sha = `sha${++n}`;
@@ -56,6 +59,12 @@ function fakeRepo() {
     if (path.startsWith('/git/blobs/')) return json({ content: b64(blobs.get(path.slice(11))!) });
     const file = path.replace('/contents/', '');
     const f = files.get(file);
+    const fail = failing.get(`${init.method ?? 'GET'} ${file}`);
+    if (fail) return json({ message: 'refused' }, fail);
+    if (init.method === 'DELETE') {
+      files.delete(file);
+      return json({});
+    }
     if (init.method === 'PUT') {
       const body = JSON.parse(init.body as string);
       if (f && body.sha !== f.sha) return json({ message: 'sha mismatch' }, body.sha ? 409 : 422);
@@ -66,7 +75,7 @@ function fakeRepo() {
     if (init.headers?.Accept?.includes('raw')) return new Response(f.text);
     return json({ sha: f.sha, content: b64(f.text) });
   });
-  return { files, write, fetch, read: (p: string) => JSON.parse(files.get(p)!.text) };
+  return { files, failing, write, fetch, read: (p: string) => JSON.parse(files.get(p)!.text) };
 }
 
 describe('pushing a workout', () => {
@@ -110,5 +119,118 @@ describe('pushing a workout', () => {
     expect(repo.read(path)).toEqual(ours);
     expect(res.pulled).toEqual([]);
     expect(res.remote?.shas[path]).toBe(repo.files.get(path)!.sha);
+  });
+});
+
+describe('a whole sync', () => {
+  const s = { token: 't', owner: 'o', repo: 'r', branch: 'main' };
+  const workout = (id: string, name = id): Workout => ({ id, name, startedAt: '2026-11-10T09:00:00.000Z', blocks: [] });
+  const routine = (id: string): Routine => ({ id, name: id, blocks: [] });
+  const put = (id: string, kind?: SyncKind): QueueOp => ({ op: 'put', id, kind });
+  const custom = (id: string): Exercise => ({
+    id,
+    name: id,
+    type: 'weight',
+    equipment: 'Cable',
+    primary: [],
+    secondary: [],
+    defaults: { sets: 3 },
+    updatedAt: '2026-11-10',
+  });
+  let repo: ReturnType<typeof fakeRepo>;
+  beforeEach(() => {
+    repo = fakeRepo();
+    vi.stubGlobal('fetch', repo.fetch);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const sync = (input: Partial<SyncInput>) =>
+    runSync(s, { queue: [], history: [], routines: [], customExercises: [], remoteShas: {}, ...input });
+
+  it('pulls new and changed files, and nothing it has already seen', async () => {
+    const seen = repo.write(workoutPath(workout('old')), workout('old'));
+    repo.write(workoutPath(workout('new')), workout('new'));
+    const oldRoutine = repo.write('routines/seen.json', routine('seen'));
+    repo.write('routines/r.json', routine('r'));
+    const res = await sync({
+      history: [workout('old')],
+      remoteShas: { [workoutPath(workout('old'))]: seen, 'routines/seen.json': oldRoutine },
+    });
+    expect(res.error).toBeUndefined();
+    expect(res.pulled).toEqual([workout('new')]);
+    expect(res.remote?.routines).toEqual([routine('r')]);
+    expect(Object.keys(res.remote!.shas).sort()).toEqual(['routines/r.json', workoutPath(workout('new'))]);
+  });
+
+  it('deletes a workout in the repo and pushes a routine', async () => {
+    const path = workoutPath(workout('w'));
+    repo.write(path, workout('w'));
+    const res = await sync({ queue: [{ op: 'delete', id: 'w', path }, put('r', 'routine')], routines: [routine('r')] });
+    expect(res.completed).toHaveLength(2);
+    expect([...repo.files.keys()]).toEqual(['routines/r.json']);
+  });
+
+  it('lays custom exercises over the ones in the repo, trying again when the file changed in between', async () => {
+    repo.write('exercises/custom.json', [custom('theirs')]);
+    const real = repo.fetch.getMockImplementation()!;
+    let raced = false;
+    repo.fetch.mockImplementation(async (url, init) => {
+      if (init?.method === 'PUT' && !raced) {
+        raced = true;
+        repo.write('exercises/custom.json', [custom('theirs'), custom('late')]);
+      }
+      return real(url, init);
+    });
+    const res = await sync({ queue: [put('custom', 'customExercises')], customExercises: [custom('mine')] });
+    expect(res.error).toBeUndefined();
+    expect(repo.read('exercises/custom.json').map((e: Exercise) => e.id)).toEqual(['theirs', 'late', 'mine']);
+  });
+
+  it('carries on past a file GitHub refuses, and still pulls', async () => {
+    const [a, b] = [workout('a'), workout('b')];
+    repo.failing.set(`PUT ${workoutPath(a)}`, 413);
+    repo.write('routines/r.json', routine('r'));
+    const res = await sync({ queue: [put('a'), put('b')], history: [a, b] });
+    expect(res.error).toContain('413');
+    expect(res.completed.map((o) => o.id)).toEqual(['b']);
+    expect(repo.files.has(workoutPath(b))).toBe(true);
+    expect(res.remote?.routines).toEqual([routine('r')]);
+  });
+
+  it('does not count a repo copy as seen while our own push to it fails', async () => {
+    const a = workout('a');
+    const path = workoutPath(a);
+    const old = repo.write(path, a);
+    repo.write(path, workout('a', 'fixed by Claude'));
+    repo.failing.set(`PUT ${path}`, 413);
+    const res = await sync({ queue: [put('a')], history: [{ ...a, note: 'mine' }], remoteShas: { [path]: old } });
+    expect(res.remote?.shas[path]).toBeUndefined();
+    expect(res.pulled).toEqual([]);
+  });
+
+  it.each([401, 403, 429])('stops at once on %i, which every file would get', async (status) => {
+    repo.failing.set(`GET ${workoutPath(workout('a'))}`, status);
+    const res = await sync({ queue: [put('a'), put('b')], history: [workout('a'), workout('b')] });
+    expect(res.completed).toEqual([]);
+    expect(res.error).toContain(`${status}`);
+    expect(repo.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops when GitHub cannot be reached', async () => {
+    repo.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    const res = await sync({ queue: [put('a'), put('b')], history: [workout('a'), workout('b')] });
+    expect(res).toMatchObject({ completed: [], error: 'Failed to fetch' });
+    expect(repo.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out a file it cannot read, says which, and tries it again next time', async () => {
+    const path = workoutPath(workout('bad'));
+    repo.write(path, { id: 'bad', startedAt: '2026-11-10T09:00:00.000Z' });
+    repo.write('exercises/custom.json', { not: 'a list' });
+    repo.write(workoutPath(workout('good')), workout('good'));
+    const res = await sync({});
+    expect(res.pulled.map((w) => w.id)).toEqual(['good']);
+    expect(res.remote?.customExercises).toBeUndefined();
+    expect(res.error).toContain(path);
+    expect(res.remote?.shas[path]).toBeUndefined();
   });
 });

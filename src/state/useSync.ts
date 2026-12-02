@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { runSync } from '../lib/sync';
-import { useStore } from './store';
+import { kindOf } from './queue';
+import { useStore, type QueueOp } from './store';
+
+const opKey = (op: QueueOp) => `${op.op}:${kindOf(op)}:${op.id}:${op.t ?? ''}`;
 
 /** Runs the sync queue + pull on mount, when coming back online, when the app regains focus, and when the queue grows. */
 export function useSync() {
@@ -8,11 +11,14 @@ export function useSync() {
   const ref = useRef(state);
   ref.current = state;
   const running = useRef(false);
+  /** Ops already attempted, so one that keeps failing isn't retried in a loop (focus, coming online and Sync now do retry it). */
+  const tried = useRef(new Set<string>());
 
   const sync = useCallback(async () => {
     const s = ref.current;
     if (running.current || !s.settings.token || !navigator.onLine) return;
     running.current = true;
+    tried.current = new Set(s.sync.queue.map(opKey));
     dispatch({ type: 'syncStart' });
     const result = await runSync(s.settings, {
       queue: s.sync.queue,
@@ -32,6 +38,11 @@ export function useSync() {
     running.current = false;
   }, [dispatch]);
 
+  const token = state.settings.token;
+  useEffect(() => {
+    tried.current.clear();
+  }, [token]);
+
   useEffect(() => {
     sync();
     const onVisible = () => document.visibilityState === 'visible' && sync();
@@ -43,11 +54,11 @@ export function useSync() {
     };
   }, [sync]);
 
-  const queueLen = state.sync.queue.length;
-  const token = state.settings.token;
+  // Also once a sync ends: something finished or edited while it ran is still waiting.
+  const { queue, busy } = state.sync;
   useEffect(() => {
-    if (queueLen > 0) sync();
-  }, [queueLen, token, sync]);
+    if (!busy && queue.some((op) => !tried.current.has(opKey(op)))) sync();
+  }, [queue, busy, token, sync]);
 
   return sync;
 }

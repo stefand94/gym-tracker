@@ -278,9 +278,12 @@
   align-items: center;
   min-height: 44px;
   padding: 0 10px;
+  border: 0;
+  background: none;
   font-weight: 700;
   color: var(--heat-text);
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .sync-alert-fix:active {

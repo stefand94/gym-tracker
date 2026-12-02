@@ -69,6 +69,12 @@ export interface HoldState {
   side?: 'L' | 'R';
 }
 
+/**
+ * Something wrong with the save on this phone, shown on Home: 'restored' = damaged, back to the last working copy; 'partial' =
+ * some entries couldn't be read; 'lost' = damaged with no copy; 'full' = the last change didn't fit. Not saved itself.
+ */
+export type SaveNotice = { kind: 'restored'; at: string } | { kind: 'partial'; lost: number } | { kind: 'lost' } | { kind: 'full' };
+
 export interface State {
   history: Workout[];
   active: Workout | null;
@@ -86,6 +92,7 @@ export interface State {
   /** His corrections to what the planner learned, by exercise id or pair "a|b" (synced as exercises/plan-prefs.json). */
   planPrefs: Record<string, PlanPref>;
   ai: AiSettings;
+  saveNotice?: SaveNotice;
 }
 
 export interface RemoteData {
@@ -132,4 +139,5 @@ export type Action =
   | { type: 'aiUsage'; model: ModelKey; usage: TokenUsage }
   | { type: 'aiUsageReset'; now: string }
   | { type: 'aiCheckIn'; checkIn: CheckIn }
-  | { type: 'historyUpdate'; workout: Workout };
+  | { type: 'historyUpdate'; workout: Workout }
+  | { type: 'saveNotice'; notice?: SaveNotice };
