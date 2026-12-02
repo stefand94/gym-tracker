@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { EXERCISES, ROUTINES, getExercise } from '../data/library';
 import type { Routine, Workout } from '../types';
+import { LEFT_OUT } from './aiContext';
 import {
+  allowed,
   blockMinutes,
   buildDaily,
   defaultMinutes,
@@ -200,6 +202,16 @@ describe('daily workout', () => {
     expect(plan).not.toContain('lateral-raise');
     // in two blocks of one workout it's still one session
     expect(habits([did([one('face-pull'), one('face-pull')], 2)], []).times.get('face-pull')).toBe(1);
+  });
+
+  it('leaves out what he dislikes or has no kit for, and prefers free weights to cables', () => {
+    const opts = { minutes: 45 } as const;
+    for (const id of LEFT_OUT) {
+      expect(getExercise(id)).toBeDefined();
+      expect(allowed(getExercise(id)!, opts, null, new Set())).toBe(false);
+    }
+    const cables = ids(run([], { minutes: 60 }).routine).filter((id) => /cable/i.test(getExercise(id)!.equipment));
+    expect(cables.length).toBeLessThanOrEqual(1);
   });
 
   it('learns his pace from tick times', () => {

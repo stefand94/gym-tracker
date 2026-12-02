@@ -6,7 +6,7 @@
 
 import { MUSCLE_IDS, MUSCLE_LABELS, WEEK_TARGETS, type MuscleId } from '../data/muscles';
 import type { Exercise, Lookup, Routine, RoutineBlock, RoutineItem, Workout } from '../types';
-import { heldBack } from './aiContext';
+import { heldBack, LEFT_OUT } from './aiContext';
 import { exerciseGroup, type Group } from './groups';
 import { loadSince, PRIMARY_CREDIT, SECONDARY_CREDIT } from './muscleLoad';
 import { finishedNewestFirst, lastStation, stationKey } from './prefill';
@@ -227,6 +227,8 @@ const OVER_FLOOR = -1;
 const REPEAT_LAST = 0.35;
 const REPEAT_EACH = 0.15;
 const REPEAT_MAX = 0.45;
+/** Cable stations are often taken: free weights win when it's close. */
+const CABLE_COST = 0.15;
 export const REPEAT_DAYS = 14;
 /** Core exercises in a workout, unless core is the focus. */
 export const maxCore = (minutes: number) => (minutes <= 45 ? 1 : 2);
@@ -260,7 +262,7 @@ function leanFrom(history: Workout[], lookup: Lookup): { lean: Group | null; las
 
 /** Exercises that can go in today's workout at all (also applied to Claude's plan). */
 export function allowed(ex: Exercise, opts: DailyOptions, rehab: RehabState | null, dose: Set<string>): boolean {
-  if (dose.has(ex.id) || ex.intervals || NOT_PROGRAMMED.test(ex.equipment)) return false;
+  if (dose.has(ex.id) || LEFT_OUT.includes(ex.id) || ex.intervals || NOT_PROGRAMMED.test(ex.equipment)) return false;
   // grip-only and neck work (wrist curls, dead hangs) don't train what the day is picked for
   if (!ex.primary.length || ex.primary.every((m) => IGNORE.includes(m))) return false;
   if (heldBack(ex, rehab)) return false;
@@ -415,7 +417,7 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
       if (chosen.some(same)) continue;
       const v = value(e);
       // a better-known exercise wins on a good value; on a poor one familiarity mustn't make it worse
-      const s = (v >= 0 ? v * familiar(e) : v / familiar(e)) - repeat(e);
+      const s = (v >= 0 ? v * familiar(e) : v / familiar(e)) - repeat(e) - (/cable/i.test(e.equipment) ? CABLE_COST : 0);
       if (s > bestScore) {
         best = e;
         bestScore = s;

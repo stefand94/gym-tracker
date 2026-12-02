@@ -86,7 +86,8 @@ their weekly target (`WEEK_TARGETS` in `src/data/muscles.ts`, e.g. 18 sets for c
 past the target a muscle still ranks, a bit over beats a lot over) and rested over 48 h; exercises from his last
 session, or done more than once in two weeks, step aside for another for the same muscles. It leans away from push or pull after a
 session heavy in one, adds at most two new exercises (tagged "New"; one under 45 min) and one core exercise (two over 45 min, no limit with
-a core focus), reuses the supersets he does, and stops when its time estimate (`blockMinutes` × `learnPace`, his real
+a core focus), prefers free weights to cables when it's close (`CABLE_COST`), never picks `LEFT_OUT` (`aiContext.ts`: exercises he dislikes or has no
+kit for; Claude's plans drop them too unless he asks), reuses the supersets he does, and stops when its time estimate (`blockMinutes` × `learnPace`, his real
 pace from the last sessions' tick times) reaches the minutes he picked (chips 30/45/60/75; 45 on weekdays, 60 at weekends). Focus
 and avoid chips (area or kit) rebuild and replan it; the ✦ box sends a change to the plan model (`tweakPrompt`). The plan
 prompt names what he did 3+ times in two weeks (use something else) and what he hasn't done for two (`varietyText`). Every

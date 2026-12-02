@@ -15,10 +15,15 @@ export const RULES = [
   'While the hamstring rehab is unfinished: no leg exercises at all outside the rehab dose block (the app also removes them).',
   'Shoulders are a focus Stefan wants more of.',
   'Equipment he likes: barbells, dumbbells, cable stations (leverage differs between stations, so keep the station tag), and the functional area: kettlebells from 8 kg up (none lighter), a sled, plyo boxes and medicine balls (wall balls, rotational throws). Only program the functional area when he asks for it.',
-  'Prefers free weights and cables over machines. The only machines worth programming: leg press (tolerated), leg curl and leg extension (wanted).',
+  'Prefers free weights: cable stations are often taken, so at most one or two cable exercises in a workout, and free weights when they train the same muscle. Cables over machines. The only machines worth programming: leg press (tolerated), leg curl and leg extension (wanted).',
   'Order within a workout: compound lifts before isolation work for the muscles they use: no triceps before bench or pressing, no curls before rows or pulldowns, no flyes before a press, no lateral raises before overhead pressing (the app reorders plans that break this).',
   'Wants more variety: he feels he trains the same things over and over. Rotate exercises for a muscle from session to session, bring back ones he has not done for a while, and add one or two new ones each time. Keep his main lifts (bench, rows, pulldowns, overhead press) so he can progress on them, but not every session.',
+  'Put the muscles furthest below their weekly target first (when rested): at least half the workout, with enough sets to catch up, not one token exercise.',
+  'Never program the Pallof press (he dislikes it) or slider hamstring curls (no sliders at his gym).',
 ];
+
+/** Exercises he doesn't want or can't do (see RULES): out of the draft and Claude's plans, still in the picker. */
+export const LEFT_OUT = ['pallof-press', 'slider-hamstring-curl'];
 
 const n = (x: number) => (Math.round(x * 10) / 10).toString();
 
