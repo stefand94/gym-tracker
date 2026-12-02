@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ROUTINES, getExercise } from '../data/library';
 import type { Routine, Workout } from '../types';
 import type { AiBlock } from './aiValidate';
-import { planPrompt, readDaily, type RawDaily, type ReadCtx } from './dailyAi';
+import { planPrompt, readDaily, varietyText, type RawDaily, type ReadCtx } from './dailyAi';
 import { rehabState } from './rehab';
 import { toggleSet, workoutFromRoutine } from './workout';
 
@@ -38,11 +38,24 @@ const ids = (p: { blocks: Routine['blocks'] }) =>
 
 describe("Claude's daily plan", () => {
   it('asks for the day with the chips, the order rules and room for the dose', () => {
-    const p = planPrompt({ minutes: 60, focus: 'shoulders', avoid: ['barbell'] }, 8);
+    const p = planPrompt({ minutes: 60, focus: 'shoulders', avoid: ['barbell'] }, 8, history, getExercise, null);
     expect(p).toMatch(/60 min, focus shoulders, avoiding barbell/);
     expect(p).toMatch(/no triceps before bench/);
     expect(p).toMatch(/rehab dose at the end \(about 8 min\)/);
     expect(p).toMatch(/notes/);
+  });
+
+  it('names what he has done too often lately and what to bring back, but not the rehab dose', () => {
+    const curl = { items: [{ exerciseId: 'hammer-curl' }] };
+    const dose = { rehabDose: 'hamstring' as const, items: [{ exerciseId: 'glute-bridge' }] };
+    const h = [1, 4, 8]
+      .map((d) => did([curl, dose], d))
+      .concat(did([{ items: [{ exerciseId: 'cable-y-raise' }, { exerciseId: 'leg-extension' }] }], 20));
+    const text = varietyText({ minutes: 45 }, h, getExercise, rehabState(h, ROUTINES), now).join('\n');
+    expect(text).toMatch(/too often .*hammer-curl ×3/);
+    expect(text).toMatch(/bring back: cable-y-raise/);
+    expect(text).not.toMatch(/glute-bridge|leg-extension/);
+    expect(planPrompt({ minutes: 45 }, 8, h, getExercise, null)).toMatch(/At most 1 core exercise\./);
   });
 
   it('keeps a good plan, marks the new exercises and ends with the rehab dose', () => {

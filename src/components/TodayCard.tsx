@@ -7,6 +7,7 @@ import {
   buildDaily,
   defaultMinutes,
   KITS,
+  learnPace,
   planMinutes,
   TIME_CHOICES,
   type Area,
@@ -151,13 +152,13 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
     const abort = (planAbort.current = new AbortController());
     setPlanning(true);
     setError(null);
-    const doseMinutes = planMinutes(
+    const doseEstimate = planMinutes(
       draft.routine.blocks.filter((b) => b.rehabDose).map((b) => ({ ...b, items: doseItems(b, rehab, state.routines, getExercise) })),
       getExercise,
     );
     try {
       const { data, model } = await ask<RawDaily>({
-        prompt: planPrompt(opts, doseMinutes),
+        prompt: planPrompt(opts, doseEstimate * learnPace(state.history, getExercise), state.history, getExercise, rehab),
         schema: DAILY_AI_SCHEMA,
         use: 'plan',
         withToday: true,
@@ -208,7 +209,7 @@ export function TodayCard({ onStart }: { onStart: (w: Workout) => void }) {
     const from = asRoutine(base);
     try {
       const { data } = await ask<RawDaily>({
-        prompt: tweakPrompt(q, from, opts, getExercise),
+        prompt: tweakPrompt(q, from, opts, getExercise, state.history),
         schema: DAILY_AI_SCHEMA,
         use: 'plan',
         withToday: true,

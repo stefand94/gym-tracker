@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { EXERCISES, ROUTINES, getExercise } from '../data/library';
 import type { Routine, Workout } from '../types';
-import { blockMinutes, buildDaily, defaultMinutes, habits, layoutBlocks, planMinutes, type DailyOptions } from './daily';
+import {
+  blockMinutes,
+  buildDaily,
+  defaultMinutes,
+  habits,
+  layoutBlocks,
+  learnPace,
+  maxCore,
+  planMinutes,
+  type DailyOptions,
+} from './daily';
 import { exerciseGroup } from './groups';
 import { tires } from './order';
 import { rehabState } from './rehab';
@@ -41,12 +51,13 @@ describe('daily workout', () => {
     expect(defaultMinutes(new Date(Date.UTC(2026, 10, 28, 12)))).toBe(60);
   });
 
-  it('is built from what he does, with at most one new exercise', () => {
+  it('is built from what he does, with at most two new exercises', () => {
     const p = run(habit);
     const done = new Set(habit.flatMap((w) => w.blocks.flatMap((b) => b.items.map((i) => i.exerciseId))));
     const fresh = ids(p.routine).filter((id) => !done.has(id));
-    expect(fresh.length).toBeLessThanOrEqual(1);
-    expect(p.newIds).toEqual(fresh);
+    expect(fresh.length).toBeLessThanOrEqual(2);
+    expect([...p.newIds].sort()).toEqual([...fresh].sort());
+    expect(run(habit, { minutes: 30 }).newIds.length).toBeLessThanOrEqual(1);
     expect(ids(p.routine).length).toBeGreaterThanOrEqual(4);
   });
 
@@ -172,6 +183,49 @@ describe('daily workout', () => {
     // where he has another exercise for the muscle, it takes the turn (lateral raises are his only side-delt isolation)
     for (const id of ['lat-pulldown', 'rear-delt-fly', 'plank']) expect(plan).not.toContain(id);
     expect(plan.indexOf('lateral-raise')).not.toBe(0);
+  });
+
+  it('keeps core to one exercise (two with an hour) unless it is the focus', () => {
+    const core = (p: ReturnType<typeof run>) => ids(p.routine).filter((id) => exerciseGroup(getExercise(id)!) === 'core').length;
+    // everything but core is tired, so core scores best
+    const upper = did([one('barbell-bench-press', 6), one('barbell-row', 6), one('overhead-press', 6), one('hammer-curl', 6)], 1);
+    for (const minutes of [30, 45, 60, 75]) expect(core(run([upper], { minutes }))).toBeLessThanOrEqual(maxCore(minutes));
+    expect(core(run([upper], { minutes: 45, focus: 'core' }))).toBeGreaterThan(1);
+  });
+
+  it('steps away from an exercise done often in the last two weeks', () => {
+    const base = [did([one('hammer-curl'), one('barbell-curl'), one('ez-bar-curl'), one('triceps-pushdown'), one('dip')], 20)];
+    const often = [4, 8, 12].map((d) => did([one('lateral-raise')], d)).concat([did([one('cable-lateral-raise')], 20)]);
+    const plan = ids(run([...base, ...often], { focus: 'shoulders', minutes: 30 }).routine);
+    expect(plan).not.toContain('lateral-raise');
+    // in two blocks of one workout it's still one session
+    expect(habits([did([one('face-pull'), one('face-pull')], 2)], []).times.get('face-pull')).toBe(1);
+  });
+
+  it('learns his pace from tick times', () => {
+    /** Ticks spread evenly so the session takes `factor` times the estimate. */
+    const timed = (d: number, factor: number): Workout => {
+      const blocks = [one('barbell-bench-press', 4), one('lat-pulldown', 4), one('face-pull', 4)];
+      const w = did(blocks, d);
+      const sets = w.blocks.flatMap((b) => b.items.flatMap((i) => i.sets));
+      const step = (planMinutes(blocks, getExercise) * factor * 60_000) / sets.length;
+      sets.forEach((s, n) => (s.at = new Date(daysAgo(d).getTime() + step * (n + 1)).toISOString()));
+      return { ...w, finishedAt: new Date(daysAgo(d).getTime() + 3 * 3600_000).toISOString() };
+    };
+    expect(learnPace([], getExercise)).toBe(1);
+    expect(learnPace(habit, getExercise)).toBe(1); // ticked at other times than the session
+    const few = learnPace([timed(2, 1.4)], getExercise);
+    const many = learnPace(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((d) => timed(d, 1.4)),
+      getExercise,
+    );
+    expect(few).toBeGreaterThan(1);
+    expect(many).toBeGreaterThan(few);
+    expect(many).toBeLessThan(1.4);
+    expect(learnPace([timed(1, 5)], getExercise)).toBe(1); // a forgotten tick
+    // slower means fewer exercises for the same time
+    const slow = [1, 2, 3, 4, 5, 6, 7, 8].map((d) => timed(d + 14, 1.8));
+    expect(run(slow, { minutes: 60 }).minutes).toBeLessThanOrEqual(64);
   });
 
   it('puts the compound before the isolation work for the same muscles', () => {

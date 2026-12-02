@@ -7,7 +7,20 @@
 import type { Exercise, Lookup, Routine, RoutineBlock, Workout } from '../types';
 import { routinesText } from './aiContext';
 import { checkPlan, PLAN_SCHEMA, type AiPlan } from './aiValidate';
-import { allowed, AREA_MUSCLES, AVOID_LABELS, blockMinutes, DAILY_ID, habits, planMinutes, type Area, type DailyOptions } from './daily';
+import {
+  allowed,
+  AREA_MUSCLES,
+  AVOID_LABELS,
+  DAILY_ID,
+  habits,
+  learnPace,
+  maxCore,
+  planMinutes,
+  recentTimes,
+  REPEAT_DAYS,
+  type Area,
+  type DailyOptions,
+} from './daily';
 import { orderBlocks } from './order';
 import { doseItems, type RehabState } from './rehab';
 
@@ -38,7 +51,27 @@ function chipsText(opts: DailyOptions): string {
     .join(', ');
 }
 
-const TIME_GUIDE = 'a block of 3 sets takes about 7 min, a superset of two about 10, a heavy barbell lift with its warm-ups about 11';
+/** Block times at his real pace (see `learnPace`). */
+const timeGuide = (pace: number) =>
+  `a block of 3 sets takes about ${Math.round(7 * pace)} min, a superset of two about ${Math.round(10 * pace)}, a heavy barbell lift with its warm-ups about ${Math.round(11 * pace)}`;
+
+/** What he has done most lately (heavy barbell lifts aside: he progresses on those) and what he hasn't for a while. */
+export function varietyText(opts: DailyOptions, history: Workout[], lookup: Lookup, rehab: RehabState | null, now = new Date()): string[] {
+  const dose = new Set(history.flatMap((w) => w.blocks.filter((b) => b.rehabDose).flatMap((b) => b.items.map((i) => i.exerciseId))));
+  const usable = (id: string) => {
+    const ex = lookup(id);
+    return !!ex && allowed(ex, opts, rehab, dose);
+  };
+  const lately = recentTimes(history, now);
+  const often = [...lately].filter(([id, n]) => n >= 3 && usable(id) && !lookup(id)?.warmup).sort((a, b) => b[1] - a[1]);
+  const rested = [...habits(history, []).times.keys()].filter((id) => usable(id) && !lately.has(id));
+  return [
+    often.length
+      ? `- Done too often in the last ${REPEAT_DAYS} days: ${often.map(([id, n]) => `${id} ×${n}`).join(', ')}. Use another exercise for the muscle; one of these only when nothing else trains it.`
+      : '',
+    rested.length ? `- Not done for ${REPEAT_DAYS} days or more, good to bring back: ${rested.join(', ')}.` : '',
+  ].filter(Boolean);
+}
 
 const ORDER_RULES =
   'Order: heavy compound lifts first, smaller ones after; never an isolation exercise before a compound that uses the same muscle ' +
@@ -47,7 +80,8 @@ const ORDER_RULES =
   '(biceps with triceps, chest with rear delts); no heavy barbell lift in a superset unless time is short.';
 
 /** Claude plans today's workout. Everything it needs is in the system context (load, history with notes, rehab). */
-export function planPrompt(opts: DailyOptions, doseMinutes: number): string {
+export function planPrompt(opts: DailyOptions, doseMinutes: number, history: Workout[], lookup: Lookup, rehab: RehabState | null): string {
+  const pace = learnPace(history, lookup);
   const focus = opts.focus
     ? [`- Focus on ${lower(opts.focus)} (${AREA_MUSCLES[opts.focus as Area].join(', ')}): at least half the exercises for it.`]
     : [];
@@ -57,10 +91,12 @@ export function planPrompt(opts: DailyOptions, doseMinutes: number): string {
     '',
     'How to choose:',
     '- Train the muscles furthest below their weekly target in MUSCLE LOAD (sets done / target). A muscle with about 4 or more sets in the last 48 h rests today: no exercise with it as a main muscle, however far behind its week is.',
-    "- Mostly exercises he has logged (HISTORY): he comes back to the ones that work for him. Don't repeat his last session's exercises; for the same muscle, rotate to another he does. Add one or two he hasn't done when they suit the day, for variety.",
+    "- Variety matters: he feels he trains the same things over and over. Don't repeat his last session's exercises. Include at least two he hasn't done in the last two weeks, one or two of them new to him; the rest from what he has logged (HISTORY).",
+    ...varietyText(opts, history, lookup, rehab),
+    ...(opts.focus === 'core' ? [] : [`- At most ${maxCore(opts.minutes)} core exercise${maxCore(opts.minutes) > 1 ? 's' : ''}.`]),
     '- Read his notes in HISTORY and act on them: pain, a weaker side (single-arm work, weaker side first), kit he disliked, what he said he wants.',
     `- ${ORDER_RULES}`,
-    `- Fit ${opts.minutes} min in all: ${TIME_GUIDE}.${doseMinutes ? ` The app adds the rehab dose at the end (about ${Math.round(doseMinutes)} min): leave room for it and leave it out of plan.` : ''}`,
+    `- Fit ${opts.minutes} min in all: ${timeGuide(pace)}.${doseMinutes ? ` The app adds the rehab dose at the end (about ${Math.round(doseMinutes)} min): leave room for it and leave it out of plan.` : ''}`,
     '- 2–4 sets each, his usual reps (reps null for timed); weight null (the app fills in last time).',
     '- No kettlebells, sled, boxes, wall balls, medicine balls or intervals.',
     ...focus,
@@ -71,7 +107,7 @@ export function planPrompt(opts: DailyOptions, doseMinutes: number): string {
 }
 
 /** Claude changes the plan on screen the way he asks. */
-export function tweakPrompt(request: string, shown: Routine, opts: DailyOptions, lookup: Lookup): string {
+export function tweakPrompt(request: string, shown: Routine, opts: DailyOptions, lookup: Lookup, history: Workout[]): string {
   return [
     `Today's workout for Stefan (${chipsText(opts)}):`,
     routinesText([{ ...shown, id: 'today' }], lookup),
@@ -79,7 +115,7 @@ export function tweakPrompt(request: string, shown: Routine, opts: DailyOptions,
     `He asks: """${request.trim()}"""`,
     '',
     'Change it the way he asks and keep the rest as it is. Give the whole workout in plan, every block in order.',
-    `It must still fit in ${opts.minutes} min: ${TIME_GUIDE}.`,
+    `It must still fit in ${opts.minutes} min: ${timeGuide(learnPace(history, lookup))}.`,
     ORDER_RULES,
     'Only catalogue ids; prefer exercises he has logged (HISTORY). reps null for timed exercises; weight null (the app fills in last time).',
     'Leave out the rehab dose block: the app adds it. No kettlebells, sled, boxes, wall balls or medicine balls unless he asks.',
@@ -136,12 +172,13 @@ export function readDaily(raw: RawDaily, ctx: ReadCtx): AiDaily | null {
   const ordered = orderBlocks(blocks, lookup);
   blocks = ordered.blocks;
   dropped.push(...ordered.moved);
+  const pace = learnPace(ctx.history, lookup);
   // timed as the dose will be filled in when the workout starts
   const doseMinutes = planMinutes(
     dose.map((b) => ({ ...b, items: doseItems(b, rehab, ctx.routines, lookup) })),
     lookup,
   );
-  while (blocks.length > 2 && planMinutes(blocks, lookup) + doseMinutes > opts.minutes + 5) {
+  while (blocks.length > 2 && (planMinutes(blocks, lookup) + doseMinutes) * pace > opts.minutes + 5) {
     const last = blocks.pop()!;
     dropped.push(`Left out ${last.items.map((i) => lookup(i.exerciseId)?.name ?? i.exerciseId).join(' + ')}: over ${opts.minutes} min`);
   }
@@ -154,7 +191,7 @@ export function readDaily(raw: RawDaily, ctx: ReadCtx): AiDaily | null {
     blocks: [...blocks, ...dose],
     dropped,
     newIds: ids.filter((id) => !known.has(id)),
-    minutes: Math.round(blocks.reduce((s, b) => s + blockMinutes(b, lookup), 0) + doseMinutes),
+    minutes: Math.round((planMinutes(blocks, lookup) + doseMinutes) * pace),
   };
 }
 

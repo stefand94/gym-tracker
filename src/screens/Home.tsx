@@ -12,7 +12,7 @@ import { getExercise, ROUTINES } from '../data/library';
 import { doneSetCount, fmtDate, relDay } from '../lib/format';
 import { loadSince, routineMap, workoutLoad } from '../lib/muscleLoad';
 import { finishedNewestFirst } from '../lib/prefill';
-import { AREA_LABELS, doseItems, morningCheck, rehabState, rehabStatus, STREAK } from '../lib/rehab';
+import { AREA_LABELS, doseItems, morningCheck, rehabState, rehabStatus, DOSE_CREDIT, STREAK } from '../lib/rehab';
 import { newRoutineId } from '../lib/routineEdit';
 import { suggest, type Suggestion } from '../lib/suggest';
 import { emptyWorkout, workoutFromRoutine, workoutProgress } from '../lib/workout';
@@ -119,8 +119,8 @@ export function Home() {
             </div>
           </div>
           <div className="rehab-dots" aria-hidden>
-            {Array.from({ length: STREAK }, (_, i) => (
-              <span key={i} className={i < rehab.streak ? 'on' : ''} />
+            {Array.from({ length: STREAK / DOSE_CREDIT }, (_, i) => (
+              <span key={i} className={i * DOSE_CREDIT < rehab.streak ? 'on' : ''} />
             ))}
           </div>
           <div className={'rehab-status' + (rehab.dropBack ? ' warn' : '')}>{rehabStatus(rehab)}</div>

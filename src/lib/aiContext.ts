@@ -3,7 +3,7 @@ import type { Exercise, Lookup, Routine, RoutineBlock, Workout } from '../types'
 import { exerciseGroup } from './groups';
 import { loadSince } from './muscleLoad';
 import { finishedNewestFirst } from './prefill';
-import type { RehabState } from './rehab';
+import { STREAK, type RehabState } from './rehab';
 import { stallText, stuckExercises } from './stall';
 import { fmtSeconds } from './sides';
 
@@ -17,7 +17,7 @@ export const RULES = [
   'Equipment he likes: barbells, dumbbells, cable stations (leverage differs between stations, so keep the station tag), and the functional area: kettlebells from 8 kg up (none lighter), a sled, plyo boxes and medicine balls (wall balls, rotational throws). Only program the functional area when he asks for it.',
   'Prefers free weights and cables over machines. The only machines worth programming: leg press (tolerated), leg curl and leg extension (wanted).',
   'Order within a workout: compound lifts before isolation work for the muscles they use: no triceps before bench or pressing, no curls before rows or pulldowns, no flyes before a press, no lateral raises before overhead pressing (the app reorders plans that break this).',
-  'Has favourites he comes back to because they work for him, but wants some variety: rotate between the exercises he does for a muscle rather than repeating last session, and try a new one now and then.',
+  'Wants more variety: he feels he trains the same things over and over. Rotate exercises for a muscle from session to session, bring back ones he has not done for a while, and add one or two new ones each time. Keep his main lifts (bench, rows, pulldowns, overhead press) so he can progress on them, but not every session.',
 ];
 
 const n = (x: number) => (Math.round(x * 10) / 10).toString();
@@ -136,7 +136,7 @@ function rehabText(r: RehabState | null): string {
     r.phase === 2 || r.phase === 3
       ? ' The dose block the app adds to every workout rotates phase 2 strength and phase 3 lengthened exercises (2 sets each, pain tracked).'
       : '';
-  return `${r.area} rehab in progress: phase ${r.phase} of ${r.maxPhase}, ${r.streak} good session(s) in a row${
+  return `${r.area} rehab in progress: phase ${r.phase} of ${r.maxPhase}, ${r.streak} of ${STREAK} good sessions in a row (the dose in a normal workout counts ½)${
     r.ready ? ', ready to move up' : ''
   }${r.dropBack ? ', dropping back a phase' : ''}.${mix} No leg exercises outside the rehab dose block.`;
 }

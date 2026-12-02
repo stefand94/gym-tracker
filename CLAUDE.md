@@ -82,12 +82,14 @@ No weekdays (`days` is no longer used). Home's main card is **today's workout** 
 The app drafts it in code at once with `buildDaily` (`src/lib/daily.ts`), then the plan model (Sonnet by default) plans
 the day (`planPrompt` in `src/lib/dailyAi.ts`) and replaces the draft; the draft stays if there's no key or the call
 fails ("Ask Sonnet to plan", "Plan again"). The draft picks the exercises he does most for the muscles furthest below
-their weekly target (`WEEK_TARGETS` in `src/data/muscles.ts`, e.g. 16 sets for chest, lats and side delts, 12 for arms;
+their weekly target (`WEEK_TARGETS` in `src/data/muscles.ts`, e.g. 18 sets for chest, lats and side delts, 16 for arms;
 past the target a muscle still ranks, a bit over beats a lot over) and rested over 48 h; exercises from his last
-session, or done twice this week, step aside for another for the same muscles. It leans away from push or pull after a
-session heavy in one, adds at most one new exercise (tagged "New"), reuses the supersets he does, and stops when its
-time estimate (`blockMinutes`) reaches the minutes he picked (chips 30/45/60/75; 45 on weekdays, 60 at weekends). Focus
-and avoid chips (area or kit) rebuild and replan it; the ✦ box sends a change to the plan model (`tweakPrompt`). Every
+session, or done more than once in two weeks, step aside for another for the same muscles. It leans away from push or pull after a
+session heavy in one, adds at most two new exercises (tagged "New"; one under 45 min) and one core exercise (two over 45 min, no limit with
+a core focus), reuses the supersets he does, and stops when its time estimate (`blockMinutes` × `learnPace`, his real
+pace from the last sessions' tick times) reaches the minutes he picked (chips 30/45/60/75; 45 on weekdays, 60 at weekends). Focus
+and avoid chips (area or kit) rebuild and replan it; the ✦ box sends a change to the plan model (`tweakPrompt`). The plan
+prompt names what he did 3+ times in two weeks (use something else) and what he hasn't done for two (`varietyText`). Every
 answer goes through `readDaily`: `checkPlan`, the avoid chips and left-out kit (unless he asked for it), the order, and
 blocks off the end until it fits; what it changed shows under the plan. **Order** (`src/lib/order.ts`, also on the
 draft): `tires(a, b)` when a smaller exercise's main muscles are all used by a bigger one (pushdown → bench, curl → row,
@@ -113,7 +115,10 @@ over it. Claude sees the list as STUCK in its context.
 **Rehab dose** (`rehabDose` in `src/lib/rehab.ts`, ends every workout): on phases 2 and 3 it pairs one phase 2 exercise with one
 phase 3 exercise, the ones that came up longest ago, a hinge/bridge with a curl, 2 sets each. Phase 3 work waits 36 h after the
 last time; pain 3/10 last time means phase 2 only; over 3 (or worse next morning) means a phase back until a scored session
-goes well. The Today card lists its exercises and says why when it's lighter. These don't count towards passing a phase: only phase routines do.
+goes well. The Today card lists its exercises and says why when it's lighter.
+**Passing a phase** (`walk`): 2 good sessions in a row (pain logged at 2/10 or less, not worse next morning). A phase routine counts 1, a
+workout whose dose had an exercise of the current phase ½ (`DOSE_CREDIT`); Home shows this as 4 points. Pain over 2 starts the count again, no
+pain score changes nothing. A passed phase moves on with the next dose. The last phase (running) also needs one full phase session.
 Hamstring rehab has 4 phases; phase 4 is back to running (walk–jog intervals), and legs stay held back until it's passed.
 Per-item `sets/reps/seconds/weight/station` are optional (`station` is a free-text machine/cable tag like "Upstairs 1"; weights pre-fill from the last time on the same station); when a workout starts, sets pre-fill from the last time the
 exercise was done, then routine values, then exercise defaults.

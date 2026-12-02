@@ -167,4 +167,38 @@ describe('the dose on phases 2 and 3', () => {
     expect(s).toMatchObject({ phase: 3, dropBack: true });
     expect(doseItems(block, s, live, getExercise, at(9)).map((i) => phaseOf(i.exerciseId))).toEqual([2, 2]);
   });
+
+  /** The state after this many daily workouts, two days apart, each with this pain. */
+  function after(pains: (number | undefined)[]) {
+    const h: Workout[] = [];
+    pains.forEach((p, n) => h.push(daily(h, n * 2, p)));
+    return { h, s: rehabState(h, live)! };
+  }
+
+  it('counts the rehab in normal workouts: four good ones pass a phase, then the next one moves on', () => {
+    expect(after([0, 0]).s).toMatchObject({ phase: 2, streak: 1, ready: false });
+    expect(after([0, 0, 0, 0]).s).toMatchObject({ phase: 2, streak: 2, ready: true });
+    expect(after([0, 0, 0, 0, 0]).s).toMatchObject({ phase: 3, streak: 0.5, ready: false });
+    // pain starts the count again, a missing score changes nothing
+    expect(after([0, 0, 3, 0]).s).toMatchObject({ phase: 2, streak: 0.5 });
+    expect(after([0, 0, undefined, 0]).s).toMatchObject({ phase: 2, streak: 1.5 });
+  });
+
+  it("can't finish the last phase without a full session of it, and then stays finished", () => {
+    const { h, s } = after(Array(13).fill(0));
+    expect(s).toMatchObject({ phase: 4, done: false, needsFull: true });
+    let full = workoutFromRoutine(phase(4), [], getExercise, at(30));
+    full = setPain(full, full.blocks[0].items[0].id, 0);
+    const finished = [...h, { ...full, finishedAt: at(30.04).toISOString() }];
+    expect(rehabState(finished, live)).toMatchObject({ done: true, needsFull: false });
+    expect(rehabState([...finished, daily(finished, 32, 0), daily(finished, 34, 3)], live)).toMatchObject({ done: true });
+  });
+
+  it('mixes a full session with daily ones', () => {
+    const w = { ...session(2, 0), startedAt: at(-2).toISOString(), finishedAt: at(-1.96).toISOString() };
+    const h: Workout[] = [w];
+    h.push(daily(h, 0, 0));
+    h.push(daily(h, 2, 0));
+    expect(rehabState(h, live)).toMatchObject({ phase: 2, streak: 2, ready: true });
+  });
 });

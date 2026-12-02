@@ -1,6 +1,6 @@
 /**
  * Today's workout, built in code from Stefan's own history: the muscles that are behind this week and rested,
- * a loose push/pull lean away from the last session, the exercises he actually does (and at most one new one),
+ * a loose push/pull lean away from the last session, the exercises he does (one or two new ones),
  * the supersets he likes, sized to the minutes he has. The rehab dose goes at the end.
  */
 
@@ -77,7 +77,7 @@ export interface DailyPlan {
   reason: string;
   /** Estimated minutes, rehab dose included. */
   minutes: number;
-  /** Exercises he hasn't logged before (at most one). */
+  /** Exercises he hasn't logged before (at most two, one when time is short). */
   newIds: string[];
 }
 
@@ -123,6 +123,47 @@ export function planMinutes(blocks: RoutineBlock[], lookup: Lookup): number {
   return blocks.reduce((s, b) => s + blockMinutes(b, lookup), 0);
 }
 
+/** Minutes of made-up "on the estimate" training mixed in, so a few odd sessions can't swing the pace. */
+const PACE_PRIOR = 90;
+const PACE_SESSIONS = 10;
+
+/**
+ * How long he really takes next to the estimate (1.1 = 10% longer), from the tick times of his last sessions: start to
+ * last tick, over the estimate for the sets he did. Whole sessions, because he often ticks several sets at once.
+ */
+export function learnPace(history: Workout[], lookup: Lookup): number {
+  let real = PACE_PRIOR;
+  let guess = PACE_PRIOR;
+  let n = 0;
+  for (const w of finishedNewestFirst(history)) {
+    if (n >= PACE_SESSIONS) break;
+    const done = w.blocks.flatMap((b) => b.items.flatMap((i) => (i.status === 'skipped' ? [] : i.sets.filter((s) => s.done))));
+    const ticks = done.flatMap((s) => (s.at ? [new Date(s.at).getTime()] : []));
+    if (done.length < 8 || ticks.length < done.length * 0.8) continue;
+    const start = new Date(w.startedAt).getTime();
+    const last = Math.max(...ticks);
+    // ticked later from History, say
+    if (Math.min(...ticks) < start || last > new Date(w.finishedAt!).getTime()) continue;
+    const blocks = w.blocks
+      .map((b) => ({
+        superset: b.superset,
+        items: b.items.flatMap((i) => {
+          const sets = i.status === 'skipped' ? [] : i.sets.filter((s) => s.done);
+          return sets.length ? [{ exerciseId: i.exerciseId, sets: sets.length, seconds: sets[0].seconds }] : [];
+        }),
+      }))
+      .filter((b) => b.items.length);
+    const est = planMinutes(blocks, lookup);
+    const took = (last - start) / 60000;
+    // a forgotten tick or a long break says nothing about his pace
+    if (took < est * 0.4 || took > est * 2) continue;
+    real += took;
+    guess += est;
+    n++;
+  }
+  return Math.min(1.5, Math.max(0.75, real / guess));
+}
+
 // ---- What he does ----
 
 export interface Habits {
@@ -142,11 +183,14 @@ export function habits(history: Workout[], routines: Routine[]): Habits {
       for (let b = a + 1; b < ids.length; b++) pairs.set(pairKey(ids[a], ids[b]), (pairs.get(pairKey(ids[a], ids[b])) ?? 0) + weight);
   };
   for (const w of finishedNewestFirst(history)) {
+    const all = new Set<string>();
     for (const b of w.blocks) {
       const done = b.items.filter((i) => i.status !== 'skipped' && i.sets.some((s) => s.done)).map((i) => i.exerciseId);
-      for (const id of new Set(done)) times.set(id, (times.get(id) ?? 0) + 1);
+      for (const id of done) all.add(id);
       if (b.superset && !b.rehabDose) addPairs(done, 1);
     }
+    // once a session, even when it was in two blocks
+    for (const id of all) times.set(id, (times.get(id) ?? 0) + 1);
   }
   for (const r of routines)
     for (const b of r.blocks)
@@ -157,6 +201,13 @@ export function habits(history: Workout[], routines: Routine[]): Habits {
         );
   return { times, pairs };
 }
+
+/** Sessions each exercise was done in over the last two weeks. */
+export const recentTimes = (history: Workout[], now = new Date()) =>
+  habits(
+    history.filter((w) => now.getTime() - new Date(w.startedAt).getTime() < REPEAT_DAYS * 86400000),
+    [],
+  ).times;
 
 // ---- Picking ----
 
@@ -172,9 +223,15 @@ const FOCUS_BONUS = 0.5;
 /** Past its week's sets a muscle still counts against an exercise, at half the rate (a bit over beats a lot over). */
 const OVER_RATE = 0.5;
 const OVER_FLOOR = -1;
-/** An exercise done in the last session, or twice in the last week, gives way to another for the same muscles. */
+/** An exercise done in the last session, or often in the last two weeks, gives way to another for the same muscles. */
 const REPEAT_LAST = 0.35;
-const REPEAT_WEEK = 0.15;
+const REPEAT_EACH = 0.15;
+const REPEAT_MAX = 0.45;
+export const REPEAT_DAYS = 14;
+/** Core exercises in a workout, unless core is the focus. */
+export const maxCore = (minutes: number) => (minutes <= 45 ? 1 : 2);
+/** Exercises he hasn't logged before. */
+const maxNew = (minutes: number) => (minutes < 45 ? 1 : 2);
 
 function areaOf(m: MuscleId): Area | null {
   for (const a of AREAS) if (AREA_MUSCLES[a].includes(m)) return a;
@@ -287,13 +344,14 @@ const joinNames = (names: string[]) => (names.length <= 1 ? (names[0] ?? '') : `
 export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
   const { history, routines, exercises, lookup, rehab, now = new Date() } = input;
   const minutes = opts.minutes;
+  const pace = learnPace(history, lookup);
   const h = habits(history, routines);
 
   // the rehab dose, as it will be filled in when the workout starts
   const doseBlock = rehab ? findDoseBlock(routines, rehab.area) : null;
   const dose: RoutineBlock | null = doseBlock ? { ...doseBlock, items: doseItems(doseBlock, rehab, routines, lookup, now) } : null;
   const doseIds = new Set(dose?.items.map((i) => i.exerciseId));
-  const doseMinutes = dose ? blockMinutes(dose, lookup) : 0;
+  const doseMinutes = dose ? blockMinutes(dose, lookup) * pace : 0;
 
   // how much each muscle wants work today
   const week = loadSince(history, 7, lookup, now);
@@ -323,24 +381,23 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
   const pool = exercises.filter((e) => allowed(e, opts, rehab, doseIds));
   // secondary muscles count for less here than in the load, so big lifts don't crowd out the rest
   const value = (e: Exercise) => e.primary.reduce((s, m) => s + want[m], 0) + e.secondary.reduce((s, m) => s + want[m] * 0.35, 0);
-  // variety: what he did last time, or twice this week, steps aside for another exercise for the same muscles
+  // variety: what he did last time, or more than once in two weeks, steps aside for another exercise for the same muscles
   const lastIds = new Set(
     last ? last.blocks.flatMap((b) => b.items.filter((i) => i.sets.some((x) => x.done)).map((i) => i.exerciseId)) : [],
   );
-  const weekTimes = habits(
-    history.filter((w) => now.getTime() - new Date(w.startedAt).getTime() < 7 * 86400000),
-    [],
-  ).times;
-  const repeat = (e: Exercise) => (lastIds.has(e.id) ? REPEAT_LAST : 0) + ((weekTimes.get(e.id) ?? 0) >= 2 ? REPEAT_WEEK : 0);
+  const lately = recentTimes(history, now);
+  const repeat = (e: Exercise) =>
+    (lastIds.has(e.id) ? REPEAT_LAST : 0) + Math.min(REPEAT_MAX, REPEAT_EACH * Math.max(0, (lately.get(e.id) ?? 0) - 1));
   const inFocus = (e: Exercise) => !!opts.focus && e.primary.some((m) => AREA_MUSCLES[opts.focus!].includes(m));
   const familiar = (e: Exercise) => {
     const n = h.times.get(e.id) ?? 0;
-    return n ? 1 + 0.08 * Math.min(n, 5) : 0.8;
+    return n ? 1 + 0.05 * Math.min(n, 3) : 0.9;
   };
   const canBeNew = (e: Exercise) => e.equipment !== 'Machine' || MACHINES_OK.includes(e.id);
 
   const chosen: Exercise[] = [];
-  let newOne: string | null = null;
+  const newIds: string[] = [];
+  const isCore = (e: Exercise) => exerciseGroup(e) === 'core';
   const budget = minutes - doseMinutes;
   for (;;) {
     let best: Exercise | null = null;
@@ -351,7 +408,8 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
     for (const e of pool) {
       if (chosen.includes(e) || (focusTurn && !inFocus(e))) continue;
       const isNew = !h.times.has(e.id);
-      if (isNew && (newOne || !canBeNew(e))) continue;
+      if (isNew && (newIds.length >= maxNew(minutes) || !canBeNew(e))) continue;
+      if (isCore(e) && opts.focus !== 'core' && chosen.filter(isCore).length >= maxCore(minutes)) continue;
       // one exercise per movement: not two that work exactly the same main muscles
       const same = (c: Exercise) => c.primary.length === e.primary.length && c.primary.every((m) => e.primary.includes(m));
       if (chosen.some(same)) continue;
@@ -365,10 +423,10 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
     }
     if (!best) break;
     const trial = ordered([...chosen, best]);
-    const fits = planMinutes(orderBlocks(layoutBlocks(trial, minutes, h, history), lookup).blocks, lookup) <= budget + 3;
+    const fits = planMinutes(orderBlocks(layoutBlocks(trial, minutes, h, history), lookup).blocks, lookup) * pace <= budget + 3;
     if (!fits && chosen.length >= 2) break;
     chosen.push(best);
-    if (!h.times.has(best.id)) newOne = best.id;
+    if (!h.times.has(best.id)) newIds.push(best.id);
     const sets = setsFor(best);
     for (const m of best.primary) if (WEEK_TARGETS[m]) want[m] -= (sets * PRIMARY_CREDIT) / WEEK_TARGETS[m];
     for (const m of best.secondary) if (WEEK_TARGETS[m]) want[m] -= (sets * SECONDARY_CREDIT) / WEEK_TARGETS[m];
@@ -412,7 +470,7 @@ export function buildDaily(input: DailyInput, opts: DailyOptions): DailyPlan {
   return {
     routine: { id: DAILY_ID, name, blocks: all },
     reason: reason.charAt(0).toUpperCase() + reason.slice(1),
-    minutes: Math.round(planMinutes(blocks, lookup) + doseMinutes),
-    newIds: newOne ? [newOne] : [],
+    minutes: Math.round(planMinutes(blocks, lookup) * pace + doseMinutes),
+    newIds,
   };
 }
