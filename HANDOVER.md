@@ -9,7 +9,9 @@ _Last updated 2026-12-07._
 ## State
 
 - **v1.9 is live** (deployed 2026-12-02, GitHub Pages run green). `npm run check` passed with 256 tests; `npm run build`
-  passes.
+  passes. Rechecked 2026-12-07 in the built-in browser at iPhone 18 size (402×874), light and dark, on a fresh install:
+  Home, a workout (tick, +/−, typed weight, ⋯ menu, How-to, Finish), History, Target, Body, Progress, Settings. No
+  console errors, no sideways overflow. Test data cleared afterwards.
 - v1.8 changed how updates arrive. Anyone still on v1.7 must fully close and reopen the app (twice if needed); from
   v1.8 on, Home offers "Update".
 - `docs/code-review.md` (2026-12-02): 25 findings, a test audit, ideas and a suggested order. v1.8 fixed 1–4, v1.9
@@ -38,8 +40,9 @@ _Last updated 2026-12-07._
 - **His verdict on v1.7:** do the plans need fewer swaps, are the supersets doable, and should the Target picker move
   into Today's workout or stay its own tab ("a separate tab for now")?
 - **How v1.5's variety feels:** he said the plans "have been ok" but he kept training the same things.
-- **On his phone, never checked there:** the ⋮⋮ grip drag, Undo, the keyboard with sheets, the version label under the
-  notch, the "Update" prompt, Sonnet's plans and the rehab dose.
+- **On his phone, never checked there:** the ⋮⋮ grip drag, scrolling with a sheet open, Undo, the keyboard with sheets
+  (a typed weight should keep the sheet above the keyboard), the version label under the notch, the "Update" prompt,
+  Sonnet's plans and the rehab dose.
 
 ## Next up
 
@@ -62,6 +65,13 @@ Ask Stefan before starting anything else new.
   on/off), a blank sync owner by default and general seed routines, with nothing changing for him.
 
 ## Gotchas
+
+- **iOS Simulator: not usable yet.** Full Xcode 27.2 is installed, selected (`xcode-select`) and its licence accepted
+  (2026-12-07), but its first-launch components and the iOS platform aren't installed. Stefan chose to leave the
+  simulator for now: test in the built-in browser at 402×874 and on his phone. Only if a Safari-only bug turns up: he
+  opens Xcode once, lets it install components, and downloads iOS (Settings › Components, ~8–10 GB).
+- Other sessions push to main too (the notes commit `43edb39` landed mid-session on 2026-12-07). `git fetch` before
+  saying what's on main, and fast-forward a worktree branch before editing shared files like this one.
 
 - iOS stops a touch drag if the touched element leaves the page, so the drag grip must stay put while cards fold.
   Synthetic touch doesn't start SortableJS in desktop WebKit; use pointer events there, and still ask him to try it.
