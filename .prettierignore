@@ -7,3 +7,5 @@ src/components/Icons.tsx
 src/data/*.json
 # hand-aligned examples
 CLAUDE.md
+# notes for Claude (skills, rules), hand-laid-out like CLAUDE.md
+.claude
