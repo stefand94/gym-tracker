@@ -48,9 +48,12 @@ _Last updated 2026-12-07._
 
 1. v2.0: the rest of `docs/code-review.md` in its suggested order (12, 17–25, then the polish list).
 2. About two weeks after v1.7 (mid-December): compare `Workout.planned` with what he actually did, and check the
-   thresholds in `src/lib/learn.ts`. No workout before v1.7 carries its plan.
+   thresholds in `src/lib/learn.ts`. No workout before v1.7 carries its plan. **Scheduled** as the desktop app's
+   one-off task "Gym tracker: planned vs done check" (15 Dec 2026, 09:00, read-only report).
 3. Stall tags need 4 sessions of an exercise. When the first real ones show, check `findStall` against his synced
    workouts (read-only).
+4. First `plan-eval` run (2026-12-07, one Sonnet answer, 45 min): the checks had nothing to fix, it started with
+   bench and added one new exercise (hanging knee raise). The app's own draft still includes farmer carry.
 
 Ask Stefan before starting anything else new.
 

@@ -21,6 +21,10 @@ you stop.
 ## Skills and rules in this repo
 - `add-exercise` skill: add or change an exercise in the bundled catalogue (`exercises.json`, `howto.json`, muscles).
 - `gym-data` skill: read his history, propose a workout in chat, edit routines or custom exercises in the data repo.
+  It and `add-exercise` run on Sonnet.
+- `plan-eval` skill (`scripts/plan-eval.ts`): try the daily planner on his real data, read-only. Run it after changing
+  the plan prompt, `RULES`/`LEFT_OUT`, learning or the plan checks.
+- Hooks (`.claude/settings.json`): Prettier runs on every file Claude edits. A global hook blocks `git add -A`/`.`.
 - `.claude/rules/training-logic.md` loads when you touch `src/lib/`: how today's plan, swaps, learning, go-up, stalls
   and the hamstring rehab are meant to behave. Update it when one of those decisions changes.
 

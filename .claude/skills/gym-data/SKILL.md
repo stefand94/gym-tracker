@@ -4,6 +4,7 @@ description: >-
   Read or change Stefan's synced training data in the private repo stefand94/gym-tracker-data: his workout history and
   notes, routines, custom exercises, pinned videos and plan preferences. Use when he asks what he trained, wants a
   workout proposed in chat, or asks to change a routine or review his custom exercises.
+model: sonnet
 ---
 
 # Stefan's data repo — `stefand94/gym-tracker-data`

@@ -4,6 +4,7 @@ description: >-
   Add an exercise to the bundled catalogue (src/data/exercises.json + howto.json) or change one, including new muscles and
   promoting a reviewed custom exercise. Use when Stefan asks for a new exercise, a different cue or default, a how-to, or
   a muscle the body map lacks.
+model: sonnet
 ---
 
 # Adding or changing a bundled exercise
